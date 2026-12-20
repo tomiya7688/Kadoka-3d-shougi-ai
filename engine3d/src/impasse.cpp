@@ -57,17 +57,18 @@ int piece_points(PieceType type) {
 // {
 //   "責務": {"in_enemy_camp": "指定段が、指定手番から見た敵陣に入るかを判定する"},
 //   "処理": [
-//     "暫定（Issue #4〜#10で確定）: 先手（Black）は y∈{7,8,9}、後手（White）は y∈{1,2,3} を敵陣とする",
+//     "暫定（Issue #4〜#10で確定）: 先手（Black）は y∈{1,2,3}、後手（White）は y∈{7,8,9} を敵陣とする（成りエリア in_promotion_zone と同じ段の向き）",
 //     "該当する段なら true を返す"
 //   ],
 //   "引数": {"color": "判定する駒の手番", "y": "判定する段（1..9）"},
 //   "戻り値": {"ok": "敵陣なら true"}
 // }
 bool in_enemy_camp(Color color, std::uint8_t y) {
+    // 先手は y を減らす方向に進むため、敵陣は y=1..3 になる。
     if (color == Color::Black) {
-        return y >= 7 && y <= 9;
+        return y >= 1 && y <= 3;
     }
-    return y >= 1 && y <= 3;
+    return y >= 7 && y <= 9;
 }
 
 }  // namespace

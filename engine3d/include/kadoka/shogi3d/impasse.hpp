@@ -47,7 +47,7 @@ struct ImpasseAnalysis {
 //   "副作用": "なし",
 //   "エラー": "玉が盤上に無ければ king_in_enemy_camp は false、in_check は false となる",
 //   "補足": {
-//     "敵陣（暫定・Issue #4〜#10で確定）": "先手（Black）は y∈{7,8,9}、後手（White）は y∈{1,2,3}。成りエリアの規則の相手側と同じ",
+//     "敵陣（暫定・Issue #4〜#10で確定）": "先手（Black）は y∈{1,2,3}、後手（White）は y∈{7,8,9}。成りエリア（apply_move の in_promotion_zone）と同じ段の向き",
 //     "持将棋の勝敗": "扱わない（未実装）"
 //   }
 // }

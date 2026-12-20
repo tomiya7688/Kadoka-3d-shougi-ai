@@ -85,7 +85,7 @@ void expect(const ImpasseAnalysis& a, int total, int decl, int count, bool king_
 // {
 //   "責務": {"test_mixed_camp": "玉・敵陣・王手の基本的な組み合わせを検査する"},
 //   "処理": [
-//     "先手玉(5,9,1)、先手飛(1,9,1)（敵陣・5点）、先手歩(2,6,1)（敵陣外・1点）を置く",
+//     "先手玉(5,2,1)（敵陣 y=2・玉）、先手飛(1,3,1)（敵陣 y=3・5点）、先手歩(2,6,1)（敵陣外 y=6・1点）を置く",
 //     "合計は 飛5 + 歩1 = 6、宣言点は飛の5、敵陣の駒は1枚、玉は敵陣にある"
 //   ],
 //   "引数": {},
@@ -94,8 +94,8 @@ void expect(const ImpasseAnalysis& a, int total, int decl, int count, bool king_
 // }
 void test_mixed_camp() {
     Position3D pos = Position3D::empty();
-    place(pos, 5, 9, 1, PieceType::King, Color::Black);
-    place(pos, 1, 9, 1, PieceType::Rook, Color::Black);
+    place(pos, 5, 2, 1, PieceType::King, Color::Black);
+    place(pos, 1, 3, 1, PieceType::Rook, Color::Black);
     place(pos, 2, 6, 1, PieceType::Pawn, Color::Black);
     place(pos, 5, 1, 9, PieceType::King, Color::White);
     EXPECT(analyze_impasse(pos, Color::Black), 6, 5, 1, true, false);
@@ -137,7 +137,7 @@ void test_piece_points() {
 //   "処理": [
 //     "先手玉(5,5,5)を置き、先手の持ち駒は飛2枚（10点）、金1枚（1点）、歩3枚（3点）",
 //     "持ち駒は合計 14 点で、宣言点にも 14 点が入る",
-//     "さらに先手香(1,9,1)を敵陣に置くと、合計は 15、宣言点は 15、敵陣の駒は1枚"
+//     "さらに先手香(1,2,1)を敵陣（y=2）に置くと、合計は 15、宣言点は 15、敵陣の駒は1枚"
 //   ],
 //   "引数": {},
 //   "戻り値": {"なし": "戻り値はない"},
@@ -154,14 +154,14 @@ void test_hand_points() {
     pos.add_hand(Color::Black, PieceType::Pawn);
     EXPECT(analyze_impasse(pos, Color::Black), 14, 14, 0, false, false);
 
-    place(pos, 1, 9, 1, PieceType::Lance, Color::Black);
+    place(pos, 1, 2, 1, PieceType::Lance, Color::Black);
     EXPECT(analyze_impasse(pos, Color::Black), 15, 15, 1, false, false);
 }
 
 // {
-//   "責務": {"test_enemy_camp_boundary": "先手の敵陣の境界（y=6 は外、y=7 は内）を検査する"},
+//   "責務": {"test_enemy_camp_boundary": "先手の敵陣の境界（y=3 は内、y=4 は外）を検査する"},
 //   "処理": [
-//     "先手玉(5,5,5)、先手金(1,6,1)（y=6 は敵陣外・1点）、先手飛(2,7,1)（y=7 は敵陣内・5点）を置く",
+//     "先手玉(5,5,5)、先手金(1,4,1)（y=4 は敵陣外・1点）、先手飛(2,3,1)（y=3 は敵陣内・5点）を置く",
 //     "合計は 1 + 5 = 6、宣言点は飛の 5、敵陣の駒は1枚"
 //   ],
 //   "引数": {},
@@ -171,17 +171,35 @@ void test_hand_points() {
 void test_enemy_camp_boundary() {
     Position3D pos = Position3D::empty();
     place(pos, 5, 5, 5, PieceType::King, Color::Black);
-    place(pos, 1, 6, 1, PieceType::Gold, Color::Black);
-    place(pos, 2, 7, 1, PieceType::Rook, Color::Black);
+    place(pos, 1, 4, 1, PieceType::Gold, Color::Black);
+    place(pos, 2, 3, 1, PieceType::Rook, Color::Black);
     EXPECT(analyze_impasse(pos, Color::Black), 6, 5, 1, false, false);
 }
 
 // {
-//   "責務": {"test_white_camp": "後手の敵陣（y=3 は内、y=4 は外）と後手玉の敵陣判定を検査する"},
+//   "責務": {"test_black_camp_edge": "先手の敵陣の最奥段（y=1 は内）と外側（y=4 は外）を検査する"},
 //   "処理": [
-//     "後手玉(5,5,5)、後手歩(1,3,1)（y=3 は敵陣内・1点）、後手銀(2,4,1)（y=4 は敵陣外・1点）を置く",
+//     "先手玉(5,5,5)、先手飛(1,1,1)（y=1 は敵陣内・5点）、先手金(2,4,1)（y=4 は敵陣外・1点）を置く",
+//     "合計は 5 + 1 = 6、宣言点は飛の 5、敵陣の駒は1枚"
+//   ],
+//   "引数": {},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "失敗時に g_failures を増やす"
+// }
+void test_black_camp_edge() {
+    Position3D pos = Position3D::empty();
+    place(pos, 5, 5, 5, PieceType::King, Color::Black);
+    place(pos, 1, 1, 1, PieceType::Rook, Color::Black);
+    place(pos, 2, 4, 1, PieceType::Gold, Color::Black);
+    EXPECT(analyze_impasse(pos, Color::Black), 6, 5, 1, false, false);
+}
+
+// {
+//   "責務": {"test_white_camp": "後手の敵陣（y=7 は内、y=6 は外）と後手玉の敵陣判定を検査する"},
+//   "処理": [
+//     "後手玉(5,5,5)、後手歩(1,7,1)（y=7 は敵陣内・1点）、後手銀(2,6,1)（y=6 は敵陣外・1点）を置く",
 //     "合計は 1 + 1 = 2、宣言点は歩の 1、敵陣の駒は1枚",
-//     "後手玉を(5,1,9)に変えると、玉は敵陣にあり king_in_enemy_camp が true になる"
+//     "後手玉を(5,9,9)に変えると、玉は敵陣（y=9）にあり king_in_enemy_camp が true になる"
 //   ],
 //   "引数": {},
 //   "戻り値": {"なし": "戻り値はない"},
@@ -190,19 +208,37 @@ void test_enemy_camp_boundary() {
 void test_white_camp() {
     Position3D pos = Position3D::empty();
     place(pos, 5, 5, 5, PieceType::King, Color::White);
-    place(pos, 1, 3, 1, PieceType::Pawn, Color::White);
-    place(pos, 2, 4, 1, PieceType::Silver, Color::White);
+    place(pos, 1, 7, 1, PieceType::Pawn, Color::White);
+    place(pos, 2, 6, 1, PieceType::Silver, Color::White);
     EXPECT(analyze_impasse(pos, Color::White), 2, 1, 1, false, false);
 
     Position3D pos_camp = Position3D::empty();
-    place(pos_camp, 5, 1, 9, PieceType::King, Color::White);
+    place(pos_camp, 5, 9, 9, PieceType::King, Color::White);
     EXPECT(analyze_impasse(pos_camp, Color::White), 0, 0, 0, true, false);
+}
+
+// {
+//   "責務": {"test_white_camp_edge": "後手の敵陣の最奥段（y=9 は内）と外側（y=6 は外）を検査する"},
+//   "処理": [
+//     "後手玉(5,5,5)、後手飛(1,9,1)（y=9 は敵陣内・5点）、後手金(2,6,1)（y=6 は敵陣外・1点）を置く",
+//     "合計は 5 + 1 = 6、宣言点は飛の 5、敵陣の駒は1枚"
+//   ],
+//   "引数": {},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "失敗時に g_failures を増やす"
+// }
+void test_white_camp_edge() {
+    Position3D pos = Position3D::empty();
+    place(pos, 5, 5, 5, PieceType::King, Color::White);
+    place(pos, 1, 9, 1, PieceType::Rook, Color::White);
+    place(pos, 2, 6, 1, PieceType::Gold, Color::White);
+    EXPECT(analyze_impasse(pos, Color::White), 6, 5, 1, false, false);
 }
 
 // {
 //   "責務": {"test_no_king": "玉が盤上に無い局面で、玉関連の値が既定値になることを検査する"},
 //   "処理": [
-//     "先手飛(1,9,1)だけを置き、相手の龍(9,9,9)も置く",
+//     "先手飛(1,2,1)（敵陣 y=2）だけを置き、相手の龍(9,9,9)も置く",
 //     "先手の分析は合計5、宣言点5、敵陣1枚、玉が無いので king_in_enemy_camp と in_check は false",
 //     "相手の龍は先手の点数に入らない"
 //   ],
@@ -212,7 +248,7 @@ void test_white_camp() {
 // }
 void test_no_king() {
     Position3D pos = Position3D::empty();
-    place(pos, 1, 9, 1, PieceType::Rook, Color::Black);
+    place(pos, 1, 2, 1, PieceType::Rook, Color::Black);
     place(pos, 9, 9, 9, PieceType::Dragon, Color::White);
     EXPECT(analyze_impasse(pos, Color::Black), 5, 5, 1, false, false);
 }
@@ -261,7 +297,9 @@ int main() {
     test_piece_points();
     test_hand_points();
     test_enemy_camp_boundary();
+    test_black_camp_edge();
     test_white_camp();
+    test_white_camp_edge();
     test_no_king();
     test_in_check();
     test_empty();
