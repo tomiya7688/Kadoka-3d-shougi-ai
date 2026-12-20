@@ -1,6 +1,6 @@
 # 本家追随ロードマップ
 
-> 基準日: 2026-10-16。本家 `tomiya7688/Kadoka-shougi-ai` のmain（確認時 `4e74c6648c3a5c64633eb1451c766ca60329ba9f`）と現存するソース／ドキュメントを調査した初期棚卸し。状況は更新され得る。
+> 基準日: 2026-12-20。本家 `tomiya7688/Kadoka-shougi-ai` のmain（確認時 `4e74c6648c3a5c64633eb1451c766ca60329ba9f`）と現存するソース／ドキュメントを調査した棚卸し。3D版の実装状況は `engine3d/` の実装と CTest（11件合格）に基づく。状況は更新され得る。
 
 ## 「本家に追いつく」の意味
 
@@ -10,18 +10,48 @@
 
 ## 本家の状態と3D版の差分
 
-| 分野 | 本家mainで確認できるもの | 3D版の対応方針 | 分類 |
-| --- | --- | --- | --- |
-| ビルド・CI | C++20 / CMake / Linux・Windows CI / CTest、検証ツール | まず最小C++20 CIとルールテストの土台 | 基盤追随 |
-| Core | Position、81マス、SFEN、MoveGen、Legal、Attack、Repetition、Impasse、Terminal | 729マス、3D駒の移動・遮蔽、新局面表現・終局判定 | 基盤追随（大幅再実装） |
-| Runtime | Player API、Turn Runner、Headless、clock、outcome、GameHistory、プロセスBackend | 3D Player API、違法手非反映、時計、headless、3D履歴 | 基盤追随 |
-| AI Package | JSON観測パーサ、内部盤面変換・画面認識Adapter | 3D局面の正確な変換とAdapter | 基盤追随 |
-| 学習データ入力 | Training Parser、Core History Parser、再帰Importer、回帰テスト | 3D版の履歴とschema変換 | 基盤追随 |
-| AIメタデータ | 共通schemaの文書と例、検証ツール | game/variant等の3D識別と互換管理 | 基盤追随 |
-| USI/CLI | CLI雛形。USI完成はREADME上もマイルストーン | 3D固有のCLI/transport。2D USIとは区別 | 計画追随 |
-| AIファミリー | READMEと複数の設計・Issue。mainに `engines/` 実装フォルダは未確認 | Evaluateから段階導入。未実装を実装済み扱いしない | 計画追随 |
-| Game UI / 3D表示 | 本家にもUI関連Issueが存在。mainではGame UI実装未確認 | 9層の視認性を検証し入力可能にする | 計画追随 |
-| モデル作成 / 学習 / Model Hub / リーグ | 本家で多数の機能Issueが進行中 | Core・Runtime確立後に同じ設計原則で展開 | 計画追随 |
+「3D版の実装状況（2026-12-20）」は、完了・部分・未着手の3区分で書きます。「部分」は、実装済みの範囲と未実装の範囲を分けて後述します。
+
+| 分野 | 本家mainで確認できるもの | 3D版の対応方針 | 分類 | 3D版の実装状況（2026-12-20） |
+| --- | --- | --- | --- | --- |
+| ビルド・CI | C++20 / CMake / Linux・Windows CI / CTest、検証ツール | まず最小C++20 CIとルールテストの土台 | 基盤追随 | 部分。CMake/CTest でローカルに11件合格。`.github/workflows/ci.yml` は文書・データ検証のみで、C++のCIは未整備 |
+| Core | Position、81マス、SFEN、MoveGen、Legal、Attack、Repetition、Impasse、Terminal | 729マス、3D駒の移動・遮蔽、新局面表現・終局判定 | 基盤追随（大幅再実装） | 部分。局面・移動候補・着手適用・合法手・王手・詰みを実装。初期配置、角の厳密遮蔽、打ち歩詰め、千日手等は未実装 |
+| Runtime | Player API、Turn Runner、Headless、clock、outcome、GameHistory、プロセスBackend | 3D Player API、違法手非反映、時計、headless、3D履歴 | 基盤追随 | 部分。ヘッドレス対局（合法手の先頭を選ぶ）のみ。Player API、違法手の再操作、時計、履歴は未実装 |
+| AI Package | JSON観測パーサ、内部盤面変換・画面認識Adapter | 3D局面の正確な変換とAdapter | 基盤追随 | 未着手 |
+| 学習データ入力 | Training Parser、Core History Parser、再帰Importer、回帰テスト | 3D版の履歴とschema変換 | 基盤追随 | 未着手 |
+| AIメタデータ | 共通schemaの文書と例、検証ツール | game/variant等の3D識別と互換管理 | 基盤追随 | 未着手。局面JSONは暫定schema（`kadoka.3d.position.draft`）のみ |
+| USI/CLI | CLI雛形。USI完成はREADME上もマイルストーン | 3D固有のCLI/transport。2D USIとは区別 | 計画追随 | 未着手 |
+| AIファミリー | READMEと複数の設計・Issue。mainに `engines/` 実装フォルダは未確認 | Evaluateから段階導入。未実装を実装済み扱いしない | 計画追随 | 未着手 |
+| Game UI / 3D表示 | 本家にもUI関連Issueが存在。mainではGame UI実装未確認 | 9層の視認性を検証し入力可能にする | 計画追随 | 未着手 |
+| モデル作成 / 学習 / Model Hub / リーグ | 本家で多数の機能Issueが進行中 | Core・Runtime確立後に同じ設計原則で展開 | 計画追随 | 未着手 |
+
+### 3D版の実装状況の内訳（2026-12-20）
+
+`engine3d/src` と `engine3d/include/kadoka/shogi3d/` に存在するものだけを記載します。
+
+- **完了（ローカルのCTestで確認）**
+  - 座標型・添字変換（types）。
+  - 局面（position）。
+  - 歩・香・桂・銀・金・王と成駒の移動先候補（step_moves、lance）。
+  - 打ち判定のうち二歩（drop_rules）。
+  - 擬似合法手（pseudo_moves）。
+  - 合法手・王手・詰み（legal_moves）。
+  - ヘッドレス対局（headless_game）。
+  - 局面JSON（position_json）の暫定schema。
+- **部分（実装はあるが、正本の規則や確定事項に対して暫定）**
+  - 飛車（rook_moves）: 直方体による暫定遮蔽。
+  - 角行（bishop_moves）: 直方体による暫定遮蔽。45度長方形方式ではない。
+  - 着手適用（apply_move）: 成りエリアは暫定（先手 y∈{1,2,3}、後手 y∈{7,8,9}）。成りは移動元か移動先がそのエリアにあるときに判定。
+  - 手番: 局面JSONに手番の項目はあるが、先手が先か等の初期手番は未確定。
+- **未着手（未実装。推測で実装済みとしない）**
+  - 初期配置の全座標（未確定。fixture化が必要）。
+  - AI。
+  - USI/CLI。
+  - 歩・香・桂の行き所なし制約。
+  - 打ち歩詰め。
+  - 千日手・持将棋・入玉宣言。
+  - 角の厳密な遮蔽（45度長方形方式）。
+  - 正式なschemaとRuntime（時計・違法手の再操作）。
 
 ## フェーズと到達条件
 
@@ -36,6 +66,28 @@
 - 729マス局面と入出力のround-trip、手番・持ち駒・成り。
 - 王／歩／香／桂／銀／金の動き、飛車の平面・直方体遮蔽、角の45度長方形方式をそれぞれ独立検証。
 - pseudo-legal → legal（王手、自玉王手回避、打ち歩詰め）→ 遷移 → 終局、AIなしで対局完走。
+
+#### M1の実装状況（2026-12-20）
+
+- **完了**
+  - 王／歩／香／桂／銀／金の移動先候補（step_moves、lance）。
+  - 擬似合法手（pseudo_moves）、合法手・王手・詰み（legal_moves）。
+  - 局面（position）、座標型（types）、局面JSON（暫定schema）。
+  - 二歩の判定（drop_rules）。
+- **部分**
+  - 729マス局面と入出力のround-trip: 局面JSONで入出力を実装。正式なschemaは未確定。
+  - 飛車の遮蔽: 直方体による暫定実装。正本の方式ではない。
+  - 角の遮蔽: 直方体による暫定実装。45度長方形方式は未実装。
+  - 成り: 暫定の成りエリアで判定。成りエリアの確定と強制成りは未決。
+  - pseudo-legal → legal → 遷移: 王手・自玉王手回避は実装。打ち歩詰めは未実装。
+  - 終局: 詰みまでを実装。千日手・持将棋・入玉宣言は未実装。
+  - AIなしで対局完走: ヘッドレス対局は実装（合法手の先頭を選ぶ）。時計と違法手の再操作は未実装。
+- **未着手**
+  - 初期配置の全座標（fixture化が必要）。
+  - 角の45度長方形方式による厳密な遮蔽。
+  - 打ち歩詰め。
+  - 歩・香・桂の行き所なし制約。
+  - 千日手・持将棋・入玉宣言。
 
 ### M2 — 本家Runtime相当
 

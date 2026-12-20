@@ -1,6 +1,6 @@
 # アーキテクチャ設計（初期版）
 
-> Status: Design Draft / 2026-10-16。実装に先行する設計であり、API確定・機能実装を表すものではない。
+> Status: Design Draft / 2026-10-16。2026-12-20に engine3d/ の現状を追記。本書は設計であり、API確定・機能実装を表すものではない。
 
 ## 目的と境界
 
@@ -20,6 +20,8 @@
 | tools/ | 記録の解析、学習前処理、リーグ、ベンチマーク、データ生成 | Runtimeの対局ホットパスへ逆依存しない |
 | tests/ | 駒の利き、局面、王手、対局、API、性能回帰 | 実装と同時に整備 |
 | doc/ | 正本仕様、設計、参考資料 | 未決事項を確定事項として扱わない |
+
+現状（2026-12-20）: 上表の engine/ はまだ作成しておらず、Coreの実装は `engine3d/` に置いています。`engine3d/src/` には、座標型（types）、局面（position）、歩香桂銀金王の移動（step_moves、lance）、飛車（rook_moves）、角行（bishop_moves）、打ち判定（drop_rules）、着手適用（apply_move）、擬似合法手（pseudo_moves）、合法手・王手・詰み（legal_moves）、ヘッドレス対局（headless_game）、局面JSON（position_json）のソースがあります。公開ヘッダは `engine3d/include/kadoka/shogi3d/` に同名で置き、テストは `engine3d/tests/` の11件をCTestで実行します。飛車と角行の遮蔽は暫定の直方体方式で、角行の45度長方形方式、AI、USI/CLI、Runtimeは未実装です。
 
 依存方向（概念）:
 
