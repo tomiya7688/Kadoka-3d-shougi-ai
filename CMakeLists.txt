@@ -1,0 +1,28 @@
+# 三次元将棋（9x9x9）C++20 コアのビルド定義です。
+# ライブラリ kadoka_shogi3d と、engine3d/tests/*_test.cpp ごとのテスト実行ファイルを作ります。
+
+cmake_minimum_required(VERSION 3.20)
+
+project(Kadoka3DShougi LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# ライブラリのソースと公開ヘッダの場所です。
+file(GLOB SHOGI3D_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine3d/src/*.cpp)
+
+add_library(kadoka_shogi3d ${SHOGI3D_SOURCES})
+target_include_directories(kadoka_shogi3d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine3d/include)
+
+enable_testing()
+
+# テストは *_test.cpp を1つずつ実行ファイルにし、ctest に登録します。
+# 後から追加したテストも CONFIGURE_DEPENDS により再構成時に自動で拾われます。
+file(GLOB SHOGI3D_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine3d/tests/*_test.cpp)
+
+foreach(test_source IN LISTS SHOGI3D_TEST_SOURCES)
+    get_filename_component(test_name ${test_source} NAME_WE)
+    add_executable(${test_name} ${test_source})
+    target_link_libraries(${test_name} PRIVATE kadoka_shogi3d)
+    add_test(NAME ${test_name} COMMAND ${test_name})
+endforeach()
