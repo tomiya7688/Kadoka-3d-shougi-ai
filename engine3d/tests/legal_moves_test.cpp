@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <vector>
 
 #include "kadoka/shogi3d/apply_move.hpp"
@@ -290,6 +291,77 @@ void test_checkmate() {
     check(!is_checkmated(not_mate), "g: 対照局面は詰みではないはず");
 }
 
+// {
+//   "責務": {"contains_drop": "手の一覧に、指定の駒種を指定マスへ打つ手が含まれるかを調べる"},
+//   "処理": ["moves を走査し、打ちの手で drop_piece と to が一致するものがあれば true とする"],
+//   "引数": {"moves": "手の一覧", "type": "打つ駒種", "sq": "打つマス"},
+//   "戻り値": {"found": "一致する打ちの手が1つでもあれば true"},
+//   "副作用": "なし"
+// }
+bool contains_drop(const std::vector<Move3D>& moves, PieceType type, Square3D sq) {
+    for (const Move3D& m : moves) {
+        if (m.is_drop() && m.drop_piece == type && m.to == sq) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// {
+//   "責務": {"test_pawn_drop_mate": "歩の打ちで後手王を詰ませる手（打ち歩詰め）が合法手から除かれ、詰まない歩打ちは残ることを確認する"},
+//   "処理": [
+//     "後手王(1,1,1)のみを置く。先手飛車を (2,5,5)・(5,2,5)・(5,5,2) に置く",
+//     "先手の持ち駒に歩を1枚加える",
+//     "後手王は先手飛車のどれとも座標を1つも共有しないので、打つ前は王手されていないことを確認する",
+//     "歩を (1,2,1) に打つと、後手王が歩に王手され、後手の合法手が無いことを apply_move と legal_moves で確認する",
+//     "legal_moves に (1,2,1) への歩の打ちが含まれないことを確認する",
+//     "同じ局面で歩を (1,3,1) に打つ手は含まれることを確認する（王手にならない対照）"
+//   ],
+//   "引数": {},
+//   "戻り値": {"ok": "なし（失敗は g_failures に記録）"},
+//   "副作用": "失敗時に g_failures を増やす",
+//   "根拠": {
+//     "後手王の逃げ場": "(1,1,1) の盤内隣接は {1,2}^3 の7マス。a(2,1,1) c(2,2,1) d(1,1,2) e(2,1,2) f(1,2,2) g(2,2,2) と、打たれた歩の (1,2,1) = b",
+//     "飛車の利き（規則は rook_moves.cpp の暫定規則: 1座標共有・始点と終点を対角とする直方体が空）": {
+//       "(2,5,5)": "x=2 を共有し、直方体 x=2,y∈[1,5],z∈[1,5] は空なので a・c・e・g を攻撃する",
+//       "(5,2,5)": "y=2 を共有し、直方体 x∈[1,5],y=2,z∈[1,5] は空なので b・c・f・g を攻撃する（b は歩が居るので、王が b を取った後も攻撃が残る）",
+//       "(5,5,2)": "z=2 を共有し、直方体 x∈[1,5],y∈[1,5],z=2 は空なので d・e・f・g を攻撃する"
+//     },
+//     "王手": "歩(1,2,1)は先手の歩の前進（y 減少）で (1,1,1) を攻撃する",
+//     "詰み": "逃げ場 a・c・d・e・f・g は飛車の利きに入り、b は (5,2,5) の利きで取れない。王の隣接は全て利き内なので後手の合法手は無い",
+//     "打つ前の王手なし": "後手王(1,1,1)はどの飛車とも座標を共有しないため、打つ前は王手されていない（局面として自然）",
+//     "対照": "歩(1,3,1)は (1,2,1) を攻撃するだけで王に届かないので王手ではなく、後手王は逃げ手を持つため詰みではない"
+//   }
+// }
+void test_pawn_drop_mate() {
+    Position3D pos = Position3D::empty();
+    place(pos, 1, 1, 1, PieceType::King, Color::White);
+    place(pos, 2, 5, 5, PieceType::Rook, Color::Black);
+    place(pos, 5, 2, 5, PieceType::Rook, Color::Black);
+    place(pos, 5, 5, 2, PieceType::Rook, Color::Black);
+    check(pos.add_hand(Color::Black, PieceType::Pawn), "pawn: 先手の持ち駒に歩を加えられるはず");
+
+    // 打つ前の局面で後手王は王手されていないはず。
+    check(!in_check(pos, Color::White), "pawn: 打つ前に後手王は王手されていないはず");
+
+    // 詰みになる歩打ち (1,2,1) を適用し、後手王の王手と後手の合法手が無いことを確認する。
+    const Move3D mate_drop{std::nullopt, Square3D{1, 2, 1}, PieceType::Pawn, false};
+    const auto after_mate = kadoka::shogi3d::apply_move(pos, mate_drop);
+    check(after_mate.has_value(), "pawn: (1,2,1) への歩打ちは適用できるはず");
+    if (after_mate) {
+        check(in_check(*after_mate, Color::White), "pawn: 歩(1,2,1)により後手王は王手されているはず");
+        check(legal_moves(*after_mate).empty(), "pawn: 後手は合法手を持たない（詰み）はず");
+    }
+
+    const std::vector<Move3D> moves = legal_moves(pos);
+    check(!contains_drop(moves, PieceType::Pawn, Square3D{1, 2, 1}),
+          "pawn: 打ち歩詰めの歩打ち (1,2,1) は合法手に含まれてはならない");
+
+    // 対照: 同じ局面で (1,3,1) への歩打ちは王手ではなく、合法手に含まれるはず。
+    check(contains_drop(moves, PieceType::Pawn, Square3D{1, 3, 1}),
+          "pawn: 詰まない歩打ち (1,3,1) は合法手に含まれるはず");
+}
+
 }  // namespace
 
 int main() {
@@ -299,6 +371,7 @@ int main() {
     test_is_square_attacked();
     test_king_alone();
     test_checkmate();
+    test_pawn_drop_mate();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "legal_moves_test: %d failure(s)\n", g_failures);

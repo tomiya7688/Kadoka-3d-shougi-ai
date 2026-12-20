@@ -18,6 +18,7 @@ namespace kadoka::shogi3d {
 //     "盤を添字の小さい順に走査し、手番の駒ごとに移動先候補を求める",
 //     "候補は味方駒のないマスに限り、同じ手の重複は除く",
 //     "Dragon は rook_destinations に step_destinations(King) を加え、Horse は bishop_destinations に step_destinations(King) を加える（暫定）",
+//     "移動先が強制成りの段（歩・香は最奥段、桂は最奥2段）なら、成る手だけを生成する（暫定）",
 //     "移動元か移動先が成りエリアで、駒種が成れる（Pawn・Lance・Knight・Silver・Bishop・Rook）なら成る手と成らない手の両方を生成する",
 //     "持ち駒の各種について、盤内の全マスのうち can_drop が true のマスへの打つ手を生成する"
 //   ],
@@ -26,7 +27,7 @@ namespace kadoka::shogi3d {
 //   "副作用": "なし",
 //   "補足": {
 //     "非対象": "王手放置・自玉の安全性は判定しない",
-//     "暫定（Issue #4〜#10で確定）": "成りエリアは先手 y∈{1,2,3}、後手 y∈{7,8,9}。Dragon・Horse の王近傍は 26 近傍（step の King）を使う。行き所のない駒の成らず禁止は未実装"
+//     "暫定（Issue #4〜#10で確定）": "成りエリアは先手 y∈{1,2,3}、後手 y∈{7,8,9}。Dragon・Horse の王近傍は 26 近傍（step の King）を使う。強制成りの段は歩・香が最奥段、桂が最奥2段（暫定）。銀・角・飛には行き所制約を入れない"
 //   }
 // }
 std::vector<Move3D> generate_pseudo_legal_moves(const Position3D& pos);

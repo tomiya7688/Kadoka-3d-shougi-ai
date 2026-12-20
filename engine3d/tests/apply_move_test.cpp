@@ -340,13 +340,36 @@ void check_promotion() {
     put(gold, sq(5, 4, 5), PieceType::Gold, Color::Black);
     CHECK(!apply_move(gold, move_of(sq(5, 4, 5), sq(5, 3, 5), true)).has_value());
 
-    // promote が false なら成りエリア内でも成らない（強制成りは扱わない）。
+    // promote が false なら、強制成りの段でない成りエリア内（y=3）では成らずに残れる。
     Position3D no_promo = Position3D::empty();
     put(no_promo, sq(5, 4, 5), PieceType::Pawn, Color::Black);
     const auto np = apply_move(no_promo, move_of(sq(5, 4, 5), sq(5, 3, 5), false));
     CHECK(np.has_value());
     if (np) {
         CHECK(at(*np, sq(5, 3, 5)).type == PieceType::Pawn);
+    }
+
+    // 強制成り（暫定）: 先手の歩が最奥段 y=1 へ成らずに動く手は失敗し、成れば成駒になる。
+    Position3D forced_pawn = Position3D::empty();
+    put(forced_pawn, sq(5, 2, 5), PieceType::Pawn, Color::Black);
+    CHECK(!apply_move(forced_pawn, move_of(sq(5, 2, 5), sq(5, 1, 5), false)).has_value());
+    const auto fp = apply_move(forced_pawn, move_of(sq(5, 2, 5), sq(5, 1, 5), true));
+    CHECK(fp.has_value());
+    if (fp) {
+        CHECK(at(*fp, sq(5, 1, 5)).type == PieceType::ProPawn);
+        CHECK(at(*fp, sq(5, 1, 5)).color == Color::Black);
+    }
+
+    // 強制成り（暫定）: 後手の桂が最奥2段 y=8 へ成らずに動く手は失敗する。
+    Position3D forced_knight = Position3D::empty();
+    forced_knight.set_side_to_move(Color::White);
+    put(forced_knight, sq(5, 7, 5), PieceType::Knight, Color::White);
+    CHECK(!apply_move(forced_knight, move_of(sq(5, 7, 5), sq(5, 8, 5), false)).has_value());
+    const auto fk = apply_move(forced_knight, move_of(sq(5, 7, 5), sq(5, 8, 5), true));
+    CHECK(fk.has_value());
+    if (fk) {
+        CHECK(at(*fk, sq(5, 8, 5)).type == PieceType::ProKnight);
+        CHECK(at(*fk, sq(5, 8, 5)).color == Color::White);
     }
 }
 

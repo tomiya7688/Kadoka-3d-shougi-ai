@@ -1,5 +1,5 @@
 // 三次元将棋の合法手判定（is_square_attacked・in_check・legal_moves など）の実装です。
-// 擬似合法手を apply_move で検証し、自玉が攻撃される手を取り除きます。
+// 擬似合法手を apply_move で検証し、自玉が攻撃される手と打ち歩詰めを取り除きます。
 
 #include "kadoka/shogi3d/legal_moves.hpp"
 
@@ -70,21 +70,29 @@ bool in_check(const Position3D& pos, Color color) {
     return is_square_attacked(pos, *king, opposite(color));
 }
 
+namespace {
+
 // {
-//   "責務": {"legal_moves": "手番側の合法手（自玉が攻撃されない擬似合法手）を列挙する"},
+//   "責務": {"generate_legal_moves_impl": "手番側の合法手を列挙する内部関数。打ち歩詰めを除外するかを選べる"},
 //   "処理": [
 //     "generate_pseudo_legal_moves で擬似合法手を生成する",
 //     "各手を apply_move で適用する。適用できない手（王の捕獲を含む）は除く",
 //     "適用後の局面で、元の手番側の王が in_check なら除く",
+//     "exclude_pawn_drop_mate が真で、歩の打ちが相手を打ち歩詰めにする手なら除く",
 //     "残った手を生成順で返す"
 //   ],
-//   "引数": {"pos": "手番と盤面を持つ局面（変更しない）"},
-//   "戻り値": {"moves": "合法手の一覧。王が盤上に無い場合は擬似合法手のうち適用可能なもの"},
+//   "引数": {
+//     "pos": "手番と盤面を持つ局面（変更しない）",
+//     "exclude_pawn_drop_mate": "真なら打ち歩詰めを除外する。偽なら除外しない（打ち歩詰め判定の中から呼ぶ時の再帰止め）"
+//   },
+//   "戻り値": {"moves": "合法手の一覧"},
 //   "副作用": "なし",
-//   "エラー": "適用不能な手は例外ではなく一覧から除外する",
-//   "補足": {"王の捕獲": "apply_move が敵玉への移動を nullopt にするため、王の捕獲は除外される"}
+//   "補足": {
+//     "再帰の制限": "exclude_pawn_drop_mate が偽のとき打ち歩詰め判定を行わないため、判定は1段で止まる",
+//     "打ち歩詰め": "暫定（Issue #4〜#10で確定）。相手が王手されていて相手の合法手が無い歩の打ちを違法とする"
+//   }
 // }
-std::vector<Move3D> legal_moves(const Position3D& pos) {
+std::vector<Move3D> generate_legal_moves_impl(const Position3D& pos, bool exclude_pawn_drop_mate) {
     const Color side = pos.side_to_move();
     const std::vector<Move3D> pseudo = generate_pseudo_legal_moves(pos);
 
@@ -100,9 +108,42 @@ std::vector<Move3D> legal_moves(const Position3D& pos) {
         if (in_check(*next, side)) {
             continue;
         }
+        // 歩の打ちで相手を詰ませる手（打ち歩詰め）は違法とする。
+        if (exclude_pawn_drop_mate && move.is_drop() && move.drop_piece == PieceType::Pawn) {
+            // next の手番は相手側。相手が王手されていて相手の合法手が無ければ打ち歩詰め。
+            // 相手の合法手は打ち歩詰めを除外しない版で数える（再帰は1段のみ）。
+            const Color defender = next->side_to_move();
+            if (in_check(*next, defender) && generate_legal_moves_impl(*next, false).empty()) {
+                continue;
+            }
+        }
         result.push_back(move);
     }
     return result;
+}
+
+}  // namespace
+
+// {
+//   "責務": {"legal_moves": "手番側の合法手（自玉が攻撃されず、打ち歩詰めでない擬似合法手）を列挙する"},
+//   "処理": [
+//     "generate_legal_moves_impl を打ち歩詰めの除外を有効にして呼ぶ",
+//     "各手を apply_move で適用し、適用不能な手（王の捕獲を含む）は除く",
+//     "適用後の局面で元の手番側の王が in_check なら除く",
+//     "歩の打ちで相手が王手され、相手の合法手が無い（打ち歩詰め）手は除く（暫定。Issue #4〜#10で確定）",
+//     "残った手を生成順で返す"
+//   ],
+//   "引数": {"pos": "手番と盤面を持つ局面（変更しない）"},
+//   "戻り値": {"moves": "合法手の一覧。王が盤上に無い場合は擬似合法手のうち適用可能で打ち歩詰めでないもの"},
+//   "副作用": "なし",
+//   "エラー": "適用不能な手は例外ではなく一覧から除外する",
+//   "補足": {
+//     "王の捕獲": "apply_move が敵玉への移動を nullopt にするため、王の捕獲は除外される",
+//     "打ち歩詰め": "相手の合法手の数え方は generate_legal_moves_impl(_, false) に委ね、判定が再帰しないようにする"
+//   }
+// }
+std::vector<Move3D> legal_moves(const Position3D& pos) {
+    return generate_legal_moves_impl(pos, true);
 }
 
 // {
