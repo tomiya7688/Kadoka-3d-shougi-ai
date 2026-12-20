@@ -70,7 +70,7 @@ std::optional<PieceType> promoted_type(PieceType type) {
 //     "暫定（Issue #4〜#10で確定）: 先手は y∈{1,2,3}、後手は y∈{7,8,9} を成りエリアとする",
 //     "該当する段なら true を返す"
 //   ],
-//   "引数": {"color": "成る駒の手番", "y": "移動先の段（1..9）"},
+//   "引数": {"color": "成る駒の手番", "y": "判定する段（移動元または移動先の段、1..9）"},
 //   "戻り値": {"ok": "成りエリアなら true"}
 // }
 bool in_promotion_zone(Color color, std::uint8_t y) {
@@ -89,7 +89,7 @@ bool in_promotion_zone(Color color, std::uint8_t y) {
 //     "打ちなら promote と drop 以外の指定を退け、can_drop で検証してから持ち駒を1枚減らして配置する",
 //     "盤上移動なら from に手番側の駒があり、to が味方駒でなく、敵の王でないことを確認する",
 //     "捕獲した駒は取った側の持ち駒へ加える（成駒は基本駒へ戻す）",
-//     "promote が true なら成れる駒種かつ成りエリア内の時だけ成駒へ変える",
+//     "promote が true なら成れる駒種かつ移動元か移動先が成りエリア内の時だけ成駒へ変える（打ちは対象外）",
 //     "手番を反転し、手数を1増やす"
 //   ],
 //   "引数": {"pos": "適用前の局面（変更しない）", "move": "適用する指し手"},
@@ -150,11 +150,13 @@ std::optional<Position3D> apply_move(const Position3D& pos, const Move3D& move) 
             }
         }
 
-        // 成りの判定。成駒は成れず、成りエリア外の成りも不可。
+        // 成りの判定。成駒は成れず、移動元と移動先がともに成りエリア外の成りも不可。
+        // 成りエリア内から外への移動も、移動元が成りエリア内なら成れる。
         PieceType placed = mover.type;
         if (move.promote) {
             const auto promoted = promoted_type(mover.type);
-            if (!promoted || !in_promotion_zone(side, move.to.y)) {
+            const bool in_zone = in_promotion_zone(side, from.y) || in_promotion_zone(side, move.to.y);
+            if (!promoted || !in_zone) {
                 return std::nullopt;
             }
             placed = *promoted;
