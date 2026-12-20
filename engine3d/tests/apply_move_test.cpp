@@ -304,6 +304,32 @@ void check_promotion() {
     put(white_outside, sq(5, 4, 5), PieceType::Pawn, Color::White);
     CHECK(!apply_move(white_outside, move_of(sq(5, 4, 5), sq(5, 3, 5), true)).has_value());
 
+    // 成りエリア内から外へ動く成りは、移動元が成りエリア内なので成れる。
+    Position3D leave_zone = Position3D::empty();
+    put(leave_zone, sq(1, 3, 1), PieceType::Silver, Color::Black);
+    const auto lz = apply_move(leave_zone, move_of(sq(1, 3, 1), sq(1, 4, 1), true));
+    CHECK(lz.has_value());
+    if (lz) {
+        CHECK(at(*lz, sq(1, 4, 1)).type == PieceType::ProSilver);
+        CHECK(at(*lz, sq(1, 4, 1)).color == Color::Black);
+        CHECK(at(*lz, sq(1, 3, 1)).empty());
+    }
+
+    // 成りエリア内から外へ飛車が動く成りも、経路の遮蔽がない空盤なら成れる。
+    Position3D rook_leave = Position3D::empty();
+    put(rook_leave, sq(1, 3, 1), PieceType::Rook, Color::Black);
+    const auto rl = apply_move(rook_leave, move_of(sq(1, 3, 1), sq(1, 5, 1), true));
+    CHECK(rl.has_value());
+    if (rl) {
+        CHECK(at(*rl, sq(1, 5, 1)).type == PieceType::Dragon);
+        CHECK(at(*rl, sq(1, 5, 1)).color == Color::Black);
+    }
+
+    // 移動元も移動先も成りエリア外（y=5→6）の成りは失敗。
+    Position3D both_outside = Position3D::empty();
+    put(both_outside, sq(1, 5, 1), PieceType::Silver, Color::Black);
+    CHECK(!apply_move(both_outside, move_of(sq(1, 5, 1), sq(1, 6, 1), true)).has_value());
+
     // 成駒は成れない。
     Position3D promoted_piece = Position3D::empty();
     put(promoted_piece, sq(5, 4, 5), PieceType::ProPawn, Color::Black);
