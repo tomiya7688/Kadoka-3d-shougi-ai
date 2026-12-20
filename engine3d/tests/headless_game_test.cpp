@@ -161,12 +161,36 @@ void test_moves_length_matches_plies() {
     }
 }
 
+// {
+//   "責務": {"test_repetition_draw": "同一局面が4回出る対局が千日手の Draw で終局することを確認する（暫定。Issue #4〜#10で確定）"},
+//   "処理": [
+//     "王だけの局面（先手王(5,5,5)、後手王(1,1,1)）を先頭の合法手で進める",
+//     "手数上限 500 で play_out し、結果が Draw で、手数が上限より小さいことを確認する",
+//     "moves の長さと plies が一致することを確認する"
+//   ],
+//   "引数": {},
+//   "戻り値": {},
+//   "副作用": "失敗時は g_failures を増やす",
+//   "補足": {"根拠": "王だけの局面は先頭の合法手の往復で同一局面が4回出るため、手数上限より前に千日手で終局する（暫定の既定値）"}
+// }
+void test_repetition_draw() {
+    Position3D start = Position3D::empty();
+    place(start, 5, 5, 5, PieceType::King, Color::Black);
+    place(start, 1, 1, 1, PieceType::King, Color::White);
+
+    const PlayResult result = play_out(start, 500);
+    check(result.result == GameResult::Draw, "d: 王だけの往復は千日手の Draw になるはず");
+    check(result.plies < 500, "d: 手数上限より前に終局するはず");
+    check(static_cast<int>(result.moves.size()) == result.plies, "d: moves の長さは plies と一致するはず");
+}
+
 }  // namespace
 
 int main() {
     test_no_legal_moves_at_start();
     test_king_only_max_plies();
     test_moves_length_matches_plies();
+    test_repetition_draw();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "headless_game_test: %d failure(s)\n", g_failures);
