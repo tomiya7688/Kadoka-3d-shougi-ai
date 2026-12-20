@@ -88,6 +88,55 @@ void check_pawn_drop_cases() {
     CHECK(can_drop(promoted, Color::Black, PieceType::Pawn, sq(3, 4, 2)));
 }
 
+// {
+//   "責務": {"check_dead_end_drop_cases": "歩・香の最奥段と桂の最奥2段への打ち禁止（暫定）を先手・後手の両方で検査する"},
+//   "処理": [
+//     "先手の歩・香は (5,1,5) に打てず、(5,2,5) には打てることを確かめる",
+//     "先手の桂は (5,2,5) に打てず、(5,3,5) には打てることを確かめる",
+//     "後手の歩は (5,9,5) に打てず、(5,8,5) には打てることを確かめる",
+//     "後手の桂は (5,8,5) に打てず、(5,7,5) には打てることを確かめる"
+//   ],
+//   "引数": {"なし": "引数はない"},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "補足": {"暫定（Issue #4〜#10で確定）": "最奥段・最奥2段の定義は暫定の既定値"}
+// }
+void check_dead_end_drop_cases() {
+    // 先手の歩・香は最奥段 y=1 に打てない。
+    Position3D black = Position3D::empty();
+    black.add_hand(Color::Black, PieceType::Pawn);
+    black.add_hand(Color::Black, PieceType::Lance);
+    CHECK(!can_drop(black, Color::Black, PieceType::Pawn, sq(5, 1, 5)));
+    CHECK(!can_drop(black, Color::Black, PieceType::Lance, sq(5, 1, 5)));
+    CHECK(can_drop(black, Color::Black, PieceType::Pawn, sq(5, 2, 5)));
+    CHECK(can_drop(black, Color::Black, PieceType::Lance, sq(5, 2, 5)));
+
+    // 先手の桂は最奥2段 y=1..2 に打てない。
+    Position3D knight = Position3D::empty();
+    knight.add_hand(Color::Black, PieceType::Knight);
+    CHECK(!can_drop(knight, Color::Black, PieceType::Knight, sq(5, 2, 5)));
+    CHECK(can_drop(knight, Color::Black, PieceType::Knight, sq(5, 3, 5)));
+
+    // 後手の歩は最奥段 y=9 に打てない。後手の桂は最奥2段 y=8..9 に打てない。
+    Position3D white = Position3D::empty();
+    white.add_hand(Color::White, PieceType::Pawn);
+    white.add_hand(Color::White, PieceType::Knight);
+    CHECK(!can_drop(white, Color::White, PieceType::Pawn, sq(5, 9, 5)));
+    CHECK(can_drop(white, Color::White, PieceType::Pawn, sq(5, 8, 5)));
+    CHECK(!can_drop(white, Color::White, PieceType::Knight, sq(5, 8, 5)));
+    CHECK(can_drop(white, Color::White, PieceType::Knight, sq(5, 7, 5)));
+
+    // 銀・金・角・飛は最奥段にも打てる（行き所制約の対象外）。
+    Position3D others = Position3D::empty();
+    others.add_hand(Color::Black, PieceType::Silver);
+    others.add_hand(Color::Black, PieceType::Gold);
+    others.add_hand(Color::Black, PieceType::Bishop);
+    others.add_hand(Color::Black, PieceType::Rook);
+    CHECK(can_drop(others, Color::Black, PieceType::Silver, sq(5, 1, 5)));
+    CHECK(can_drop(others, Color::Black, PieceType::Gold, sq(5, 1, 5)));
+    CHECK(can_drop(others, Color::Black, PieceType::Bishop, sq(5, 1, 5)));
+    CHECK(can_drop(others, Color::Black, PieceType::Rook, sq(5, 1, 5)));
+}
+
 }  // namespace
 
 int main() {
@@ -163,6 +212,9 @@ int main() {
 
     // 二歩の判定。
     check_pawn_drop_cases();
+
+    // 行き所のない段への打ち禁止（暫定）。
+    check_dead_end_drop_cases();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "drop_rules_test: %d 件失敗\n", g_failures);

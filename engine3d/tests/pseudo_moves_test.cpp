@@ -127,7 +127,7 @@ bool test_pawn_promotion_zone() {
 //   "処理": [
 //     "先手の王を (5,5,5) に置き、先手の持ち駒に歩を1枚入れる",
 //     "駒打ちの手（from がない手）の件数を数える",
-//     "空きマス 728 件（729 - 王のマス1）であることを確認する"
+//     "空きマス 728 件（729 - 王のマス1）のうち、先手の歩が打てない最奥段 y=1 の 81 件を除いた 647 件であることを確認する（暫定）"
 //   ],
 //   "引数": {},
 //   "戻り値": {"ok": "常に true（結果は check で記録する）"},
@@ -146,7 +146,41 @@ bool test_drop_on_empty_squares() {
             ++drop_count;
         }
     }
-    return check(drop_count == 728, "歩の打ちは空きマス 728 件であること");
+    return check(drop_count == 647, "歩の打ちは最奥段を除く空きマス 647 件であること");
+}
+
+// {
+//   "責務": {"test_forced_promotion_only_promote": "強制成りの段へ進む歩は成る手だけを生成することを確かめる（暫定）"},
+//   "処理": [
+//     "先手の歩を (5,2,5) に置く（前進先は最奥段 y=1）",
+//     "移動先 (5,1,5) への手のうち promote=false の件数が 0 であることを確認する",
+//     "promote=true の件数が 1 であることを確認する"
+//   ],
+//   "引数": {},
+//   "戻り値": {"ok": "常に true（結果は check で記録する）"},
+//   "副作用": "失敗時は g_failures を増やす",
+//   "補足": {"暫定（Issue #4〜#10で確定）": "最奥段の定義は先手 y=1 とする暫定の既定値"}
+// }
+bool test_forced_promotion_only_promote() {
+    Position3D pos = Position3D::empty();
+    pos.set_piece(Square3D{5, 2, 5}, Piece{PieceType::Pawn, Color::Black});
+    pos.set_side_to_move(Color::Black);
+    const auto moves = kadoka::shogi3d::generate_pseudo_legal_moves(pos);
+
+    int promote_count = 0;
+    int no_promote_count = 0;
+    for (const Move3D& m : moves) {
+        if (!m.from || !(*m.from == Square3D{5, 2, 5}) || !(m.to == Square3D{5, 1, 5})) {
+            continue;
+        }
+        if (m.promote) {
+            ++promote_count;
+        } else {
+            ++no_promote_count;
+        }
+    }
+    check(no_promote_count == 0, "最奥段への成らない歩の手は生成されないこと");
+    return check(promote_count == 1, "最奥段への成る歩の手が1つあること");
 }
 
 // {
@@ -183,6 +217,7 @@ int main() {
     test_pawn_promotion_zone();
     test_drop_on_empty_squares();
     test_dragon_includes_king_neighbors();
+    test_forced_promotion_only_promote();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "失敗: %d 件\n", g_failures);
