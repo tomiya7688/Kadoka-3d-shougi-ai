@@ -1,9 +1,11 @@
 #ifndef KADOKA_SHOGI3D_IMPASSE_HPP
 #define KADOKA_SHOGI3D_IMPASSE_HPP
 
-// 三次元将棋（9x9x9）の持将棋（入玉）に使う点数分析を提供するヘッダです。
-// 点数の集計だけを行い、入玉宣言の勝敗判定や持将棋の勝敗は扱いません（未実装）。
-// 点数・敵陣の範囲は暫定（Issue #4〜#10で確定）です。
+// 三次元将棋（9x9x9）の持将棋（入玉）に使う点数分析と、入玉宣言の暫定判定を提供するヘッダです。
+// 点数の集計と宣言の判定を行いますが、持将棋の勝敗（引き分け処理）は扱いません（未実装）。
+// 点数・敵陣の範囲・判定条件は暫定（Issue #4〜#10で確定）です。
+
+#include <cstdint>
 
 #include "kadoka/shogi3d/position.hpp"
 #include "kadoka/shogi3d/types.hpp"
@@ -52,6 +54,76 @@ struct ImpasseAnalysis {
 //   }
 // }
 ImpasseAnalysis analyze_impasse(const Position3D& pos, Color color);
+
+// 入玉宣言の暫定判定の閾値です（暫定・Issue #4〜#10で確定）。
+// {
+//   "責務": {"kEnteringKing*": "入玉宣言の暫定判定で使う閾値を名前付きで保持する"},
+//   "補足": {
+//     "kEnteringKingMaxPly": "宣言できる手数の上限（この手数以下であること）",
+//     "kEnteringKingMinEnemyCampPieces": "敵陣にある玉以外の駒の最低枚数",
+//     "kEnteringKingWinPoints": "この点数以上で宣言側の勝ち",
+//     "kEnteringKingRematchPoints": "この点数以上で指し直し（これ未満は宣言側の負け）"
+//   }
+// }
+inline constexpr int kEnteringKingMaxPly = 500;
+inline constexpr int kEnteringKingMinEnemyCampPieces = 10;
+inline constexpr int kEnteringKingWinPoints = 31;
+inline constexpr int kEnteringKingRematchPoints = 24;
+
+// 入玉宣言の判定結果です（暫定。Issue #4〜#10で確定）。
+enum class EnteringKingOutcome : std::uint8_t {
+    DeclarerWins,   // 宣言側の勝ち
+    DeclarerLoses,  // 宣言側の負け（宣言の条件違反と点数不足の両方を含む）
+    Rematch,        // 指し直し
+};
+
+// {
+//   "責務": {"EnteringKingResult": "入玉宣言の判定結果と、判定に使った各条件の成否を保持する"},
+//   "処理": ["adjudicate_entering_king_declaration が各フィールドを設定する"],
+//   "フィールド": {
+//     "outcome": "判定結果",
+//     "declarer_to_move": "宣言側が手番か（条件 a）",
+//     "ply_ok": "手数が kEnteringKingMaxPly 以下か（条件 b）",
+//     "king_in_camp": "宣言側の玉が敵陣にあるか（条件 c。玉が盤上に無ければ false）",
+//     "enough_pieces": "敵陣にある玉以外の駒が kEnteringKingMinEnemyCampPieces 枚以上か（条件 d）",
+//     "not_in_check": "宣言側の玉が王手されていないか（条件 e）",
+//     "points_ok": "宣言点が kEnteringKingRematchPoints 以上か（条件 f の点数。条件違反でも計算する）",
+//     "declaration_points": "宣言点（analyze_impasse の declaration_points）"
+//   },
+//   "補足": {"判定順": "a〜e のどれかを満たさなければ DeclarerLoses（点数は見ない）。a〜e を満たせば点数で決める"}
+// }
+struct EnteringKingResult {
+    EnteringKingOutcome outcome{EnteringKingOutcome::DeclarerLoses};  // 判定結果
+    bool declarer_to_move{false};  // 宣言側が手番か
+    bool ply_ok{false};            // 手数が上限以下か
+    bool king_in_camp{false};      // 宣言側の玉が敵陣にあるか
+    bool enough_pieces{false};     // 敵陣の玉以外の駒が必要枚数以上か
+    bool not_in_check{false};      // 宣言側の玉が王手されていないか
+    bool points_ok{false};         // 宣言点が指し直し以上か
+    int declaration_points{0};     // 宣言点
+};
+
+// {
+//   "責務": {"adjudicate_entering_king_declaration": "入玉宣言の条件と宣言点から、暫定の勝敗（指し直しを含む）を判定する"},
+//   "処理": [
+//     "analyze_impasse で宣言側の点数分析を求める",
+//     "a: 宣言側が手番か、b: 手数が kEnteringKingMaxPly 以下か、c: 玉が敵陣にあるか、d: 敵陣の玉以外の駒が kEnteringKingMinEnemyCampPieces 枚以上か、e: 王手されていないか、を求める",
+//     "a〜e のどれかを満たさなければ DeclarerLoses とする（点数は見ない）",
+//     "a〜e を満たす場合、宣言点が kEnteringKingWinPoints 以上なら DeclarerWins、kEnteringKingRematchPoints 以上なら Rematch、それ未満なら DeclarerLoses とする"
+//   ],
+//   "引数": {
+//     "pos": "判定対象の局面（変更しない）",
+//     "declarer": "入玉を宣言する手番"
+//   },
+//   "戻り値": {"result": "判定結果と各条件の成否"},
+//   "副作用": "なし",
+//   "エラー": "宣言側の玉が盤上に無ければ king_in_camp は false となり DeclarerLoses を返す。例外は投げない",
+//   "補足": {
+//     "暫定（Issue #4〜#10で確定）": "2D版の条件を3D版の敵陣（analyze_impasse の範囲）で流用している",
+//     "持将棋の勝敗": "引き分け処理は扱わない（未実装）"
+//   }
+// }
+EnteringKingResult adjudicate_entering_king_declaration(const Position3D& pos, Color declarer);
 
 }  // namespace kadoka::shogi3d
 
