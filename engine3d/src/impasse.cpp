@@ -133,4 +133,54 @@ ImpasseAnalysis analyze_impasse(const Position3D& pos, Color color) {
     return result;
 }
 
+// {
+//   "責務": {"adjudicate_entering_king_declaration": "入玉宣言の条件と宣言点から、暫定の勝敗（指し直しを含む）を判定する"},
+//   "処理": [
+//     "analyze_impasse で宣言側の点数分析を求め、各条件のフラグを設定する",
+//     "a〜e（手番・手数・玉の敵陣・敵陣の駒数・非王手）のどれかを満たさなければ DeclarerLoses とし、点数は見ない",
+//     "a〜e を満たす場合、宣言点が kEnteringKingWinPoints 以上なら DeclarerWins、kEnteringKingRematchPoints 以上なら Rematch、未満なら DeclarerLoses とする"
+//   ],
+//   "引数": {
+//     "pos": "判定対象の局面（変更しない）",
+//     "declarer": "入玉を宣言する手番"
+//   },
+//   "戻り値": {"result": "判定結果と各条件の成否"},
+//   "副作用": "なし",
+//   "エラー": "玉が盤上に無ければ king_in_camp は false となり、DeclarerLoses を返す。例外は投げない",
+//   "補足": {"暫定（Issue #4〜#10で確定）": "24・31・10・500 は暫定の閾値。2D版の条件を3D版の敵陣で流用している"}
+// }
+EnteringKingResult adjudicate_entering_king_declaration(const Position3D& pos, Color declarer) {
+    EnteringKingResult result;
+
+    // 盤面と持ち駒から宣言側の点数と玉の状態を求める。
+    const ImpasseAnalysis analysis = analyze_impasse(pos, declarer);
+
+    // 各条件の成否を、判定結果と合わせてそのまま記録する。
+    result.declarer_to_move = pos.side_to_move() == declarer;
+    result.ply_ok = pos.ply() <= kEnteringKingMaxPly;
+    result.king_in_camp = analysis.king_in_enemy_camp;
+    result.enough_pieces = analysis.enemy_camp_piece_count >= kEnteringKingMinEnemyCampPieces;
+    result.not_in_check = !analysis.in_check;
+    result.declaration_points = analysis.declaration_points;
+    result.points_ok = analysis.declaration_points >= kEnteringKingRematchPoints;
+
+    // 条件 a〜e のどれかを満たさなければ、点数を見ずに宣言側の負けとする。
+    const bool conditions_ok = result.declarer_to_move && result.ply_ok && result.king_in_camp &&
+                               result.enough_pieces && result.not_in_check;
+    if (!conditions_ok) {
+        result.outcome = EnteringKingOutcome::DeclarerLoses;
+        return result;
+    }
+
+    // 条件を満たした場合は宣言点で勝ち・指し直し・負けを決める。
+    if (analysis.declaration_points >= kEnteringKingWinPoints) {
+        result.outcome = EnteringKingOutcome::DeclarerWins;
+    } else if (analysis.declaration_points >= kEnteringKingRematchPoints) {
+        result.outcome = EnteringKingOutcome::Rematch;
+    } else {
+        result.outcome = EnteringKingOutcome::DeclarerLoses;
+    }
+    return result;
+}
+
 }  // namespace kadoka::shogi3d
