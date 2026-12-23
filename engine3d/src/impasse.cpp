@@ -188,7 +188,7 @@ ImpasseAnalysis analyze_impasse(const Position3D& pos, Color color) {
 //   "責務": {"adjudicate_entering_king_declaration": "入玉宣言の条件と宣言点から、暫定の勝敗（指し直しを含む）を判定する"},
 //   "処理": [
 //     "analyze_impasse で宣言側と相手側の点数分析を求め、総点数を両側の total_points の和とする",
-//     "a〜e（手番・手数・玉の敵陣・敵陣の比率・非王手）を求める。敵陣の比率は 敵陣の非玉駒 × 19 >= 自分の非玉駒の総数 × 10",
+//     "a〜e（手番・手数・玉の敵陣・敵陣の比率・非王手）を求める。敵陣の比率 d は、自分の非玉駒が 0 枚なら false（空の局面を満たしたとは扱わない）、1枚以上なら 敵陣の非玉駒 × 19 >= 自分の非玉駒の総数 × 10",
 //     "a〜e のどれかを満たさなければ DeclarerLoses とし、点数は見ない",
 //     "a〜e を満たす場合、総点数が 0 なら DeclarerLoses とする",
 //     "総点数が 0 でなければ、宣言点 × 54 >= 31 × 総点数 なら DeclarerWins、宣言点 × 54 >= 24 × 総点数 なら Rematch、それ未満なら DeclarerLoses とする"
@@ -215,8 +215,9 @@ EnteringKingResult adjudicate_entering_king_declaration(const Position3D& pos, C
     result.declarer_to_move = pos.side_to_move() == declarer;
     result.ply_ok = pos.ply() <= kEnteringKingMaxPly;
     result.king_in_camp = analysis.king_in_enemy_camp;
-    // 敵陣の比率: 敵陣の非玉駒 × 19 >= 自分の非玉駒の総数 × 10（盤上＋持ち駒）。
-    result.enough_pieces = at_least_ratio(analysis.enemy_camp_piece_count, kEnteringKingEnemyCampNumerator,
+    // 敵陣の比率（条件 d）: 自分の非玉駒が 0 枚なら false とする。
+    // 1枚以上なら 敵陣の非玉駒 × 19 >= 自分の非玉駒の総数 × 10（盤上＋持ち駒）で判定する。
+    result.enough_pieces = own_nonking > 0 && at_least_ratio(analysis.enemy_camp_piece_count, kEnteringKingEnemyCampNumerator,
                                           kEnteringKingEnemyCampDenominator, own_nonking);
     result.not_in_check = !analysis.in_check;
     result.declaration_points = analysis.declaration_points;
