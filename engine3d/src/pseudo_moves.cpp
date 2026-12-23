@@ -59,7 +59,6 @@ bool is_promotable_type(PieceType type) {
     }
 }
 
-
 // {
 //   "責務": {"piece_destinations": "盤上の駒1枚の移動先候補を、味方駒を除き重複なしで返す"},
 //   "処理": [
