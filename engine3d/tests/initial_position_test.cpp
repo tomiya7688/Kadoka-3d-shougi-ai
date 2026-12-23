@@ -4,6 +4,7 @@
 #include "kadoka/shogi3d/initial_position.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <exception>
@@ -14,6 +15,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -244,8 +246,9 @@ std::string make_key(int x, int y, int z, const std::string& owner, const std::s
 //   "処理": [
 //     "ファイルを開けなければ nullopt を返す",
 //     "1行目（ヘッダ）を読み飛ばす",
-//     "空行を除き、タブ区切りで5列でない行、または座標が整数でない行があれば nullopt を返す",
-//     "x, y, z を整数にし、make_key で照合用文字列を作って多重集合へ入れる"
+//     "空行を除き、タブ区切りで5列でない行があれば nullopt を返す",
+//     "x, y, z を std::from_chars で整数にする。文字列の全体が数字として読めず、エラーがあれば nullopt を返す",
+//     "make_key で照合用文字列を作って多重集合へ入れる"
 //   ],
 //   "引数": {"path": "fixture のパス"},
 //   "戻り値": {"keys": "読み込めた照合用文字列の多重集合。読めない場合は nullopt"},
@@ -284,11 +287,20 @@ std::optional<std::multiset<std::string>> load_official_keys(const std::filesyst
             return std::nullopt;
         }
 
+        // 座標を厳密に読む。終端が文字列の末尾と一致し、エラーがなければ正しい整数とみなす。
+        int coords[3] = {0, 0, 0};
+        for (int i = 0; i < 3; ++i) {
+            const std::string& text = fields[static_cast<std::size_t>(i)];
+            const char* first = text.data();
+            const char* last = text.data() + text.size();
+            const auto result = std::from_chars(first, last, coords[i]);
+            if (result.ec != std::errc{} || result.ptr != last) {
+                return std::nullopt;
+            }
+        }
+
         try {
-            const int x = std::stoi(fields[0]);
-            const int y = std::stoi(fields[1]);
-            const int z = std::stoi(fields[2]);
-            keys.insert(make_key(x, y, z, fields[3], fields[4]));
+            keys.insert(make_key(coords[0], coords[1], coords[2], fields[3], fields[4]));
         } catch (const std::exception&) {
             return std::nullopt;
         }
