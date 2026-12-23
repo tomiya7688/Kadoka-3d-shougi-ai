@@ -358,12 +358,14 @@ void test_enemy_camp_ratio_one_less() {
 //   "責務": {"test_zero_total": "両側に玉以外の駒が無い（総点数 0）と DeclarerLoses になることを検査する"},
 //   "処理": [
 //     "先手玉(5,2,1)と後手玉(9,9,9)だけを置く。条件 a・b・c・e は満たす",
-//     "敵陣の比率は 0 × 19 >= 0 × 10 で満たすが、総点数 0 は判定せず DeclarerLoses とする",
+//     "自分の非玉駒が 0 枚のため、敵陣の比率（条件 d）は false（enough_pieces は false）",
+//     "総点数 0 は判定せず DeclarerLoses とする",
 //     "points_ok は 0 × 54 >= 24 × 0 で true（式どおりの値。結果は総点数 0 のガードで決まる）"
 //   ],
 //   "引数": {},
 //   "戻り値": {"なし": "戻り値はない"},
-//   "副作用": "失敗時に g_failures を増やす"
+//   "副作用": "失敗時に g_failures を増やす",
+//   "補足": {"期待値の変更": "own_nonking == 0 で enough_pieces を false にする仕様変更に合わせ、enough_pieces の期待値を true から false に改めた（結果は DeclarerLoses のまま）"}
 // }
 void test_zero_total() {
     Position3D pos = Position3D::empty();
@@ -372,7 +374,115 @@ void test_zero_total() {
     pos.set_side_to_move(Color::Black);
     pos.set_ply(100);
     EXPECT_JUDGEMENT(adjudicate_entering_king_declaration(pos, Color::Black),
-                     (Expected{EnteringKingOutcome::DeclarerLoses, true, true, true, true, true, true, 0, 0}));
+                     (Expected{EnteringKingOutcome::DeclarerLoses, true, true, true, false, true, true, 0, 0}));
+}
+
+// {
+//   "責務": {"test_hand_enemy_camp_ratio_exact": "宣言側の持ち駒を分母に入れ、敵陣の比率ちょうど（10/19）で通ることを検査する"},
+//   "処理": [
+//     "先手玉(5,2,1)。先手の歩を敵陣に10枚 (1..9,3,1)(1,3,2) 置く（盤上の敵陣の駒は分子）",
+//     "先手の歩を持ち駒に9枚置く（分母のみ。分子には入らない）。自分の非玉駒は 10 + 9 = 19 枚",
+//     "敵陣の比率は 10 × 19 = 190 >= 19 × 10 = 190 でちょうど満たす（条件 d を通る）",
+//     "宣言点は 盤上の敵陣10 + 持ち駒9 = 19、総点数は 19（後手は玉のみ）。19 × 54 = 1026 >= 31 × 19 = 589 なので DeclarerWins"
+//   ],
+//   "引数": {},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "失敗時に g_failures を増やす"
+// }
+void test_hand_enemy_camp_ratio_exact() {
+    Position3D pos = Position3D::empty();
+    place(pos, 5, 2, 1, PieceType::King, Color::Black);
+    for (int x = 1; x <= 9; ++x) {
+        place(pos, x, 3, 1, PieceType::Pawn, Color::Black);
+    }
+    place(pos, 1, 3, 2, PieceType::Pawn, Color::Black);
+    place_hand(pos, Color::Black, PieceType::Pawn, 9);
+    place(pos, 9, 9, 9, PieceType::King, Color::White);
+    pos.set_side_to_move(Color::Black);
+    pos.set_ply(100);
+    EXPECT_JUDGEMENT(adjudicate_entering_king_declaration(pos, Color::Black),
+                     (Expected{EnteringKingOutcome::DeclarerWins, true, true, true, true, true, true, 19, 19}));
+}
+
+// {
+//   "責務": {"test_hand_enemy_camp_ratio_one_less": "持ち駒を分母に入れた上で敵陣の比率が 9/19 なら DeclarerLoses になり、持ち駒が分子に入らないことを検査する"},
+//   "処理": [
+//     "先手玉(5,2,1)。先手の歩を敵陣に9枚 (1..9,3,1) 置く（分子は 9）",
+//     "先手の歩を敵陣の外 (1,5,1) に1枚置き、持ち駒に9枚置く。自分の非玉駒は 9 + 1 + 9 = 19 枚（分母は前ケースと同じ 19）",
+//     "敵陣の比率は 9 × 19 = 171 < 19 × 10 = 190 で満たさず、DeclarerLoses（enough_pieces は false）",
+//     "持ち駒を分子に入れると 18 × 19 = 342 >= 190 となり誤って通るため、この失敗で分子に入らないことを確かめる",
+//     "宣言点は 9 + 9 = 18、総点数は 9 + 1 + 9 = 19。18 × 54 = 972 >= 24 × 19 = 456 で points_ok は true"
+//   ],
+//   "引数": {},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "失敗時に g_failures を増やす"
+// }
+void test_hand_enemy_camp_ratio_one_less() {
+    Position3D pos = Position3D::empty();
+    place(pos, 5, 2, 1, PieceType::King, Color::Black);
+    for (int x = 1; x <= 9; ++x) {
+        place(pos, x, 3, 1, PieceType::Pawn, Color::Black);
+    }
+    place(pos, 1, 5, 1, PieceType::Pawn, Color::Black);
+    place_hand(pos, Color::Black, PieceType::Pawn, 9);
+    place(pos, 9, 9, 9, PieceType::King, Color::White);
+    pos.set_side_to_move(Color::Black);
+    pos.set_ply(100);
+    EXPECT_JUDGEMENT(adjudicate_entering_king_declaration(pos, Color::Black),
+                     (Expected{EnteringKingOutcome::DeclarerLoses, true, true, true, false, true, true, 18, 19}));
+}
+
+// {
+//   "責務": {"test_hand_points_rematch": "持ち駒が宣言点と総点数に入り、指し直しの比率（25/55）で Rematch になることを検査する"},
+//   "処理": [
+//     "先手玉(5,2,1)。先手の歩を敵陣に10枚 (1..9,3,1)(1,3,2) 置く（盤上の敵陣の駒 10）",
+//     "先手の飛を持ち駒に3枚置く。自分の非玉駒は 10 + 3 = 13 枚で、敵陣の比率は 10 × 19 = 190 >= 13 × 10 = 130 で満たす",
+//     "後手の飛を (1..6,9,9) に6枚置く（後手の総点数は 6 × 5 = 30）",
+//     "宣言点は 盤上の歩 10 + 持ち駒の飛 3 × 5 = 15 で 25。総点数は 25 + 30 = 55",
+//     "勝ちは 25 × 54 = 1350 >= 31 × 55 = 1705 を満たさず、指し直しは 1350 >= 24 × 55 = 1320 を満たすので Rematch"
+//   ],
+//   "引数": {},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "失敗時に g_failures を増やす"
+// }
+void test_hand_points_rematch() {
+    Position3D pos = Position3D::empty();
+    place(pos, 5, 2, 1, PieceType::King, Color::Black);
+    for (int x = 1; x <= 9; ++x) {
+        place(pos, x, 3, 1, PieceType::Pawn, Color::Black);
+    }
+    place(pos, 1, 3, 2, PieceType::Pawn, Color::Black);
+    place_hand(pos, Color::Black, PieceType::Rook, 3);
+    place_white_fillers(pos, 6, 0);
+    place(pos, 9, 9, 9, PieceType::King, Color::White);
+    pos.set_side_to_move(Color::Black);
+    pos.set_ply(100);
+    EXPECT_JUDGEMENT(adjudicate_entering_king_declaration(pos, Color::Black),
+                     (Expected{EnteringKingOutcome::Rematch, true, true, true, true, true, true, 25, 55}));
+}
+
+// {
+//   "責務": {"test_own_nonking_zero": "宣言側の非玉駒が盤上にも持ち駒にも無いと、相手に駒があっても enough_pieces が false になることを検査する"},
+//   "処理": [
+//     "先手玉(5,2,1)だけを置き、先手の非玉駒は 0 枚（own_nonking == 0）",
+//     "後手の歩を (1..6,9,9) に6枚置き、後手の総点数は 6（総点数は 0 ではない）。歩は (x,9,9) から玉(5,2,1)に利かない",
+//     "enough_pieces は false（own_nonking == 0 のため）。結果は DeclarerLoses",
+//     "宣言点は 0、総点数は 6。points_ok は 0 × 54 >= 24 × 6 で false",
+//     "補足: 後手の飛を使うと (5,9,9) の飛が (5,2,1) に利き、王手で not_in_check が false になるため歩に変えた"
+//   ],
+//   "引数": {},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "失敗時に g_failures を増やす"
+// }
+void test_own_nonking_zero() {
+    Position3D pos = Position3D::empty();
+    place(pos, 5, 2, 1, PieceType::King, Color::Black);
+    place_white_fillers(pos, 0, 6);
+    place(pos, 9, 9, 9, PieceType::King, Color::White);
+    pos.set_side_to_move(Color::Black);
+    pos.set_ply(100);
+    EXPECT_JUDGEMENT(adjudicate_entering_king_declaration(pos, Color::Black),
+                     (Expected{EnteringKingOutcome::DeclarerLoses, true, true, true, false, true, false, 0, 6}));
 }
 
 // {
@@ -491,6 +601,10 @@ int main() {
     test_enemy_camp_ratio_exact();
     test_enemy_camp_ratio_one_less();
     test_zero_total();
+    test_hand_enemy_camp_ratio_exact();
+    test_hand_enemy_camp_ratio_one_less();
+    test_hand_points_rematch();
+    test_own_nonking_zero();
     test_wrong_turn();
     test_ply_limit();
     test_king_not_in_camp();
