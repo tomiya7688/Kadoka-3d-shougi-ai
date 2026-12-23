@@ -15,7 +15,7 @@
 | 分野 | 本家mainで確認できるもの | 3D版の対応方針 | 分類 | 3D版の実装状況（2026-12-20） |
 | --- | --- | --- | --- | --- |
 | ビルド・CI | C++20 / CMake / Linux・Windows CI / CTest、検証ツール | まず最小C++20 CIとルールテストの土台 | 基盤追随 | 部分。CMake/CTest でローカルに11件合格。`.github/workflows/ci.yml` は文書・データ検証のみで、C++のCIは未整備 |
-| Core | Position、81マス、SFEN、MoveGen、Legal、Attack、Repetition、Impasse、Terminal | 729マス、3D駒の移動・遮蔽、新局面表現・終局判定 | 基盤追随（大幅再実装） | 部分。局面・移動候補・着手適用・合法手・王手・詰みを実装。初期配置、角の厳密遮蔽、打ち歩詰め、千日手等は未実装 |
+| Core | Position、81マス、SFEN、MoveGen、Legal、Attack、Repetition、Impasse、Terminal | 729マス、3D駒の移動・遮蔽、新局面表現・終局判定 | 基盤追随（大幅再実装） | 部分。局面・移動候補・着手適用・合法手・王手・詰み・打ち歩詰め除外・千日手・初期配置を実装。角は公式の計算式で遮蔽判定。持将棋・入玉宣言は公式に規則がないため未実装 |
 | Runtime | Player API、Turn Runner、Headless、clock、outcome、GameHistory、プロセスBackend | 3D Player API、違法手非反映、時計、headless、3D履歴 | 基盤追随 | 部分。ヘッドレス対局（合法手の先頭を選ぶ）のみ。Player API、違法手の再操作、時計、履歴は未実装 |
 | AI Package | JSON観測パーサ、内部盤面変換・画面認識Adapter | 3D局面の正確な変換とAdapter | 基盤追随 | 未着手 |
 | 学習データ入力 | Training Parser、Core History Parser、再帰Importer、回帰テスト | 3D版の履歴とschema変換 | 基盤追随 | 未着手 |
