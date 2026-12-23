@@ -4,6 +4,7 @@
 #include "kadoka/shogi3d/bishop_moves.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <vector>
 
@@ -140,6 +141,84 @@ void test_invalid_from() {
     CHECK(moves.empty());
 }
 
+// {
+//   "責務": {"same_set": "遮蔽集合が期待集合と重複なしで一致するかを判定する"},
+//   "処理": ["実際の件数と期待件数が一致するかを確認する", "期待の各マスが実際の集合に含まれるかを確認する", "実際の集合に重複がないかを確認する"],
+//   "引数": {"actual": "bishop_blocking_squares の結果", "expected": "期待する遮蔽集合"},
+//   "戻り値": {"same": "一致すれば true"}
+// }
+bool same_set(const std::vector<Square3D>& actual, const std::vector<Square3D>& expected) {
+    if (actual.size() != expected.size()) {
+        return false;
+    }
+    for (const Square3D& sq : expected) {
+        if (!contains(actual, sq)) {
+            return false;
+        }
+    }
+    for (std::size_t i = 0; i < actual.size(); ++i) {
+        for (std::size_t j = i + 1; j < actual.size(); ++j) {
+            if (actual[i] == actual[j]) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// {
+//   "責務": {"test_oi_blocking_sets": "公式サイトの関数 Oi の遮蔽集合が期待どおりであることを検査する"},
+//   "処理": [
+//     "(1,1,1)→(3,3,1) の遮蔽集合が {(2,2,1)} であることを確認する",
+//     "(1,1,1)→(3,3,3) の遮蔽集合が10個の期待集合と一致することを確認する",
+//     "(5,5,5)→(7,7,5) の遮蔽集合が {(6,6,5)} であることを確認する",
+//     "(5,5,5)→(8,8,7) の遮蔽集合が7個の期待集合と一致することを確認する"
+//   ],
+//   "引数": {"なし": "引数はない"},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "補足": {"由来": "公式の遮蔽集合（Oi）による期待値。既存の直方体判定とは異なる"}
+// }
+void test_oi_blocking_sets() {
+    CHECK(same_set(kadoka::shogi3d::bishop_blocking_squares(Square3D{1, 1, 1}, Square3D{3, 3, 1}),
+                   {Square3D{2, 2, 1}}));
+
+    CHECK(same_set(kadoka::shogi3d::bishop_blocking_squares(Square3D{1, 1, 1}, Square3D{3, 3, 3}),
+                   {Square3D{1, 2, 2}, Square3D{1, 3, 3}, Square3D{2, 1, 2}, Square3D{2, 2, 1},
+                    Square3D{2, 2, 2}, Square3D{2, 3, 3}, Square3D{3, 1, 3}, Square3D{3, 2, 3},
+                    Square3D{3, 3, 1}, Square3D{3, 3, 2}}));
+
+    CHECK(same_set(kadoka::shogi3d::bishop_blocking_squares(Square3D{5, 5, 5}, Square3D{7, 7, 5}),
+                   {Square3D{6, 6, 5}}));
+
+    CHECK(same_set(kadoka::shogi3d::bishop_blocking_squares(Square3D{5, 5, 5}, Square3D{8, 8, 7}),
+                   {Square3D{6, 6, 5}, Square3D{6, 6, 6}, Square3D{7, 7, 5}, Square3D{7, 7, 6},
+                    Square3D{7, 7, 7}, Square3D{8, 8, 5}, Square3D{8, 8, 6}}));
+}
+
+// {
+//   "責務": {"test_oi_path_blocking": "遮蔽集合の内外の駒が移動可否に正しく影響することを検査する"},
+//   "処理": [
+//     "(2,2,1) に駒を置くと (1,1,1)→(3,3,1) は不可になることを確認する",
+//     "既存の直方体にだけ含まれる (2,1,1) の駒は (3,3,1) への移動を遮らないことを確認する",
+//     "(2,2,1) に駒を置くと (1,1,1)→(3,3,3) も不可になることを確認する"
+//   ],
+//   "引数": {"なし": "引数はない"},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "補足": {"由来": "公式の遮蔽集合（Oi）による変更。理由: 公式サイトの現行仕様"}
+// }
+void test_oi_path_blocking() {
+    Board3D on_path{};
+    put(on_path, Square3D{2, 2, 1}, PieceType::Pawn, Color::White);
+    const auto moves_on_path = bishop_destinations(on_path, Color::Black, Square3D{1, 1, 1});
+    CHECK(!contains(moves_on_path, Square3D{3, 3, 1}));
+    CHECK(!contains(moves_on_path, Square3D{3, 3, 3}));
+
+    Board3D in_old_box{};
+    put(in_old_box, Square3D{2, 1, 1}, PieceType::Pawn, Color::White);
+    const auto moves_in_old_box = bishop_destinations(in_old_box, Color::Black, Square3D{1, 1, 1});
+    CHECK(contains(moves_in_old_box, Square3D{3, 3, 1}));
+}
+
 }  // namespace
 
 // {
@@ -154,6 +233,8 @@ int main() {
     test_blocking();
     test_capture_and_friend();
     test_invalid_from();
+    test_oi_blocking_sets();
+    test_oi_path_blocking();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "角行テスト失敗: %d 件\n", g_failures);

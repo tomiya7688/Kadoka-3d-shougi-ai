@@ -1,9 +1,10 @@
 // 三次元将棋の角行の移動先候補を求める翻訳単位です。
-// 幾何条件は仕様書の「角行」に従い、遮蔽は暫定の軸平行直方体判定を使います（Issue #4〜#10で確定予定）。
+// 幾何条件は仕様書の「角行」に従い、遮蔽は公式サイトの現行仕様（関数 Oi の移植）による遮蔽集合を使います（Issue #4〜#10）。
 
 #include "kadoka/shogi3d/bishop_moves.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -44,41 +45,35 @@ bool is_bishop_offset(int dx, int dy, int dz) {
 }
 
 // {
-//   "責務": {"is_blocked_by_box": "始点と終点を対角とする軸平行直方体の内部（始点・終点を除く）に駒があるかを判定する"},
+//   "責務": {"sign_of": "0 でない整数の符号（+1 または -1）を返す"},
+//   "処理": ["v が正なら 1、それ以外（負）なら -1 を返す"],
+//   "引数": {"v": "符号を求める 0 でない整数"},
+//   "戻り値": {"sign": "+1 または -1"},
+//   "補足": {"0の扱い": "呼び出し側は差が 0 でない軸だけを渡すこと"}
+// }
+int sign_of(int v) {
+    return v > 0 ? 1 : -1;
+}
+
+// {
+//   "責務": {"is_blocked_by_bishop_path": "角行の移動 from→to の遮蔽集合のいずれかのマスに駒があるかを判定する"},
 //   "処理": [
-//     "各軸の最小値と最大値から境界を含む直方体の範囲を求める",
-//     "範囲内の全マスを走査し、始点・終点以外で駒がある（空でない）マスがあれば true を返す"
+//     "bishop_blocking_squares で遮蔽集合を求める",
+//     "集合の各マスについて盤面に駒（空でない）があれば true を返す",
+//     "集合が空、または全マスが空なら false を返す"
 //   ],
 //   "引数": {
 //     "board": "現在の盤面",
 //     "from": "始点（盤内であること）",
 //     "to": "終点（盤内であること）"
 //   },
-//   "戻り値": {"blocked": "途中に駒があれば true"},
-//   "補足": {"暫定": "仕様書の45度長方形方式の代わりに用いる暫定判定。確定後に置き換える（Issue #4〜#10）"}
+//   "戻り値": {"blocked": "遮蔽集合に駒が1つでもあれば true"},
+//   "補足": {"終点の駒": "終点は遮蔽集合に含まれないため、終点の敵駒（捕獲）は遮蔽として扱わない"}
 // }
-bool is_blocked_by_box(const Board3D& board, Square3D from, Square3D to) {
-    const int x_lo = std::min<int>(from.x, to.x);
-    const int x_hi = std::max<int>(from.x, to.x);
-    const int y_lo = std::min<int>(from.y, to.y);
-    const int y_hi = std::max<int>(from.y, to.y);
-    const int z_lo = std::min<int>(from.z, to.z);
-    const int z_hi = std::max<int>(from.z, to.z);
-
-    for (int z = z_lo; z <= z_hi; ++z) {
-        for (int y = y_lo; y <= y_hi; ++y) {
-            for (int x = x_lo; x <= x_hi; ++x) {
-                const Square3D sq{static_cast<std::uint8_t>(x),
-                                   static_cast<std::uint8_t>(y),
-                                   static_cast<std::uint8_t>(z)};
-                // 始点と終点は遮蔽の対象外とする。
-                if (sq == from || sq == to) {
-                    continue;
-                }
-                if (!board[square_index(sq)].empty()) {
-                    return true;
-                }
-            }
+bool is_blocked_by_bishop_path(const Board3D& board, Square3D from, Square3D to) {
+    for (const Square3D& sq : bishop_blocking_squares(from, to)) {
+        if (!board[square_index(sq)].empty()) {
+            return true;
         }
     }
     return false;
@@ -87,12 +82,97 @@ bool is_blocked_by_box(const Board3D& board, Square3D from, Square3D to) {
 }  // namespace
 
 // {
+//   "責務": {"bishop_blocking_squares": "角行の移動 from→to で遮蔽に使われるマスの集合を公式仕様（関数 Oi）どおりに求める"},
+//   "処理": [
+//     "各軸の差 d = to - from を求め、絶対値の最大 n を得る。n が 0 なら空集合を返す",
+//     "平面ペア (x,y,z)、(x,z,y)、(y,z,x) の順に、(o,s,c) の |d[o]| と |d[s]| が n に等しいものだけを見る",
+//     "l = 1..n について、c 軸の範囲 lo..hi（from と to の間を l 以内に広げた範囲）を求める",
+//     "c 軸の値 dc を lo..hi で走査し、p[o] = from[o] + sign(d[o])*l、p[s] = from[s] + sign(d[s])*l、p[c] = dc とする",
+//     "p が to と一致せず盤内なら、重複を除いて集合に追加する"
+//   ],
+//   "引数": {
+//     "from": "始点（盤内であること）",
+//     "to": "終点（盤内であること）"
+//   },
+//   "戻り値": {"squares": "遮蔽集合。重複なし。始点と終点は含まない。差が角行の形でなければ空"},
+//   "補足": {"由来": "公式サイトの現行仕様の関数 Oi を移植したもの。平面ペアの順序は (x,y,z)、(x,z,y)、(y,z,x)"}
+// }
+std::vector<Square3D> bishop_blocking_squares(Square3D from, Square3D to) {
+    std::vector<Square3D> result;
+    const std::array<int, 3> f{from.x, from.y, from.z};
+    const std::array<int, 3> t{to.x, to.y, to.z};
+
+    std::array<int, 3> d{};
+    int n = 0;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        d[axis] = t[axis] - f[axis];
+        n = std::max(n, std::abs(d[axis]));
+    }
+    if (n == 0) {
+        return result;
+    }
+
+    // 平面ペア (o, s, c) の並び。o と s の差が絶対値 n の軸、c が残りの軸。
+    constexpr std::array<std::array<std::size_t, 3>, 3> kPlanePairs{{
+        {0, 1, 2},
+        {0, 2, 1},
+        {1, 2, 0},
+    }};
+
+    for (const auto& pair : kPlanePairs) {
+        const std::size_t o = pair[0];
+        const std::size_t s = pair[1];
+        const std::size_t c = pair[2];
+        if (std::abs(d[o]) != n || std::abs(d[s]) != n) {
+            continue;
+        }
+
+        for (int l = 1; l <= n; ++l) {
+            // c 軸は from と to の間を、from から l 以内に限った範囲とする。
+            const int lo = std::max(std::min(f[c], t[c]), f[c] - l);
+            const int hi = std::min(std::max(f[c], t[c]), f[c] + l);
+            for (int dc = lo; dc <= hi; ++dc) {
+                std::array<int, 3> p{};
+                p[o] = f[o] + sign_of(d[o]) * l;
+                p[s] = f[s] + sign_of(d[s]) * l;
+                p[c] = dc;
+
+                // 終点自身は遮蔽集合に含めない。
+                if (p == t) {
+                    continue;
+                }
+                // 念のための盤内判定（座標は 1..9）。
+                bool in_board = true;
+                for (int v : p) {
+                    if (v < 1 || v > 9) {
+                        in_board = false;
+                    }
+                }
+                if (!in_board) {
+                    continue;
+                }
+
+                const Square3D sq{static_cast<std::uint8_t>(p[0]),
+                                  static_cast<std::uint8_t>(p[1]),
+                                  static_cast<std::uint8_t>(p[2])};
+                // 重複を除いて追加する。
+                if (std::find(result.begin(), result.end(), sq) == result.end()) {
+                    result.push_back(sq);
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
+// {
 //   "責務": {"bishop_destinations": "角行が from から到達しうる移動先候補を列挙する"},
 //   "処理": [
 //     "from が盤外なら空を返す",
 //     "盤内の全地点を添字の昇順に走査する",
 //     "始点自身と幾何条件を満たさない地点を除外する",
-//     "暫定の直方体判定で遮蔽される地点を除外する",
+//     "公式の遮蔽集合（bishop_blocking_squares）に駒があれば遮蔽されるとして除外する",
 //     "終点の駒が味方なら除外し、空または敵駒なら候補に含める"
 //   ],
 //   "引数": {
@@ -101,7 +181,7 @@ bool is_blocked_by_box(const Board3D& board, Square3D from, Square3D to) {
 //     "from": "角行の移動元"
 //   },
 //   "戻り値": {"destinations": "移動先候補の座標列。順序は添字の昇順"},
-//   "補足": {"暫定": "遮蔽判定は軸平行直方体。Issue #4〜#10で45度長方形方式に確定する予定"}
+//   "補足": {"遮蔽": "遮蔽判定は公式サイトの現行仕様の遮蔽集合（Issue #4〜#10）"}
 // }
 std::vector<Square3D> bishop_destinations(const Board3D& board, Color mover, Square3D from) {
     std::vector<Square3D> result;
@@ -122,8 +202,8 @@ std::vector<Square3D> bishop_destinations(const Board3D& board, Color mover, Squ
             continue;
         }
 
-        // 暫定の遮蔽判定。Issue #4〜#10で確定する。
-        if (is_blocked_by_box(board, from, to)) {
+        // 公式の遮蔽集合に駒があれば移動できない。
+        if (is_blocked_by_bishop_path(board, from, to)) {
             continue;
         }
 
