@@ -59,35 +59,6 @@ bool is_promotable_type(PieceType type) {
     }
 }
 
-// {
-//   "責務": {"is_forced_promotion": "移動先が、成らずに残れない段かを判定する（強制成り）"},
-//   "処理": [
-//     "Pawn・Lance は移動先が手番の最奥段（先手 y=1、後手 y=9）なら true",
-//     "Knight は移動先が手番の最奥2段（先手 y∈{1,2}、後手 y∈{8,9}）なら true",
-//     "それ以外の駒種は false を返す"
-//   ],
-//   "引数": {
-//     "color": "動かす駒の手番",
-//     "type": "動かす駒の種類（成る前の駒種）",
-//     "y": "移動先の段（1..9）"
-//   },
-//   "戻り値": {"forced": "成らずに残れない移動先なら true"},
-//   "副作用": "なし",
-//   "補足": {"暫定（Issue #4〜#10で確定）": "最奥段・最奥2段の定義は暫定の既定値"}
-// }
-bool is_forced_promotion(Color color, PieceType type, std::uint8_t y) {
-    // 手番から見た最奥段までの距離（最奥段は 0）。
-    const int rank_from_last = color == Color::Black ? static_cast<int>(y) - 1 : 9 - static_cast<int>(y);
-    switch (type) {
-        case PieceType::Pawn:
-        case PieceType::Lance:
-            return rank_from_last < 1;
-        case PieceType::Knight:
-            return rank_from_last < 2;
-        default:
-            return false;
-    }
-}
 
 // {
 //   "責務": {"piece_destinations": "盤上の駒1枚の移動先候補を、味方駒を除き重複なしで返す"},
@@ -168,7 +139,6 @@ std::vector<Square3D> piece_destinations(const Board3D& board, Color color, Piec
 //   "責務": {"generate_pseudo_legal_moves": "手番側の擬似合法手（盤上の移動と持ち駒の打ち）をすべて列挙する"},
 //   "処理": [
 //     "盤を添字の小さい順に走査し、手番の駒ごとに piece_destinations で移動先候補を求める",
-//     "移動先が強制成りの段（歩・香は最奥段、桂は最奥2段）なら、成る手だけを追加する（暫定）",
 //     "移動元か移動先が成りエリアで、駒種が成れるなら成る手と成らない手の両方を追加する",
 //     "それ以外は成らない手だけを追加する",
 //     "持ち駒の種類ごとに、盤内の全マスを走査して can_drop が true の手を追加する"
@@ -193,11 +163,6 @@ std::vector<Move3D> generate_pseudo_legal_moves(const Position3D& pos) {
         const auto destinations = piece_destinations(board, color, piece.type, from);
 
         for (const Square3D to : destinations) {
-            // 強制成り（暫定）: 成らずに残れない移動先への手は、成る手だけを出す。
-            if (is_forced_promotion(color, piece.type, to.y)) {
-                moves.push_back(Move3D{from, to, PieceType::None, true});
-                continue;
-            }
             // 移動元か移動先が成りエリアなら、成れる駒種は成る手と成らない手の両方を出す。
             const bool in_zone = is_promotion_zone(color, from.y) || is_promotion_zone(color, to.y);
             if (in_zone && is_promotable_type(piece.type)) {

@@ -28,37 +28,6 @@ bool is_droppable_type(PieceType type) {
 }
 
 // {
-//   "責務": {"is_dead_end_drop": "歩・香・桂を指定段へ打つと行き所がなくなるかを判定する"},
-//   "処理": [
-//     "手番の最奥段からの距離 rank_from_last を求める（先手は y-1、後手は 9-y、最奥段は 0）",
-//     "Pawn・Lance は rank_from_last が 0（最奥段）なら true",
-//     "Knight は rank_from_last が 0・1（最奥2段）なら true",
-//     "それ以外の駒種は false を返す"
-//   ],
-//   "引数": {
-//     "color": "打つ手番",
-//     "type": "打つ駒の種類",
-//     "y": "打つ段（1..9）"
-//   },
-//   "戻り値": {"dead_end": "行き所がなくなる段への打ちなら true"},
-//   "副作用": "なし",
-//   "補足": {"暫定（Issue #4〜#10で確定）": "最奥段の定義（先手 y=1、後手 y=9）と桂の最奥2段は暫定の既定値"}
-// }
-bool is_dead_end_drop(Color color, PieceType type, std::uint8_t y) {
-    // 手番から見た最奥段までの距離（最奥段は 0）。
-    const int rank_from_last = color == Color::Black ? static_cast<int>(y) - 1 : 9 - static_cast<int>(y);
-    switch (type) {
-        case PieceType::Pawn:
-        case PieceType::Lance:
-            return rank_from_last < 1;
-        case PieceType::Knight:
-            return rank_from_last < 2;
-        default:
-            return false;
-    }
-}
-
-// {
 //   "責務": {"has_own_pawn_in_column": "同じ z 層・同じ x 筋に color の歩があるかを判定する（二歩の判定）"},
 //   "処理": [
 //     "to と同じ x・z を持ち、y が 1..9 の各マスを順に調べる",
@@ -94,13 +63,12 @@ bool has_own_pawn_in_column(const Position3D& pos, Color color, Square3D to) {
 //     "type が打ち駒にできない駒種なら false を返す",
 //     "持ち駒に type が無ければ false を返す",
 //     "type が Pawn なら二歩を判定し、該当があれば false を返す",
-//     "type が Pawn・Lance で to が手番の最奥段、または Knight で最奥2段なら false を返す（行き所なし）",
 //     "すべて満たせば true を返す"
 //   ],
 //   "引数": {"pos": "判定対象の局面", "color": "打つ手番", "type": "打つ駒の種類", "to": "打つマス"},
 //   "戻り値": {"ok": "打てる時は true"},
 //   "副作用": "なし",
-//   "補足": {"暫定（Issue #4〜#10で確定）": "行き所のない段の判定（歩・香は最奥段、桂は最奥2段）は暫定の既定値。打ち歩詰めは未実装"}
+//   "補足": {"行き所の制約": "公式変種166に行き所のない駒の制約が無いため、歩・香・桂の最奥段への打ちは禁止しない", "打ち歩詰め": "未実装"}
 // }
 bool can_drop(const Position3D& pos, Color color, PieceType type, Square3D to) {
     // 盤外の座標には打てない。
@@ -121,11 +89,6 @@ bool can_drop(const Position3D& pos, Color color, PieceType type, Square3D to) {
 
     // 持ち駒が無ければ打てない。
     if (pos.hand_count(color, type) < 1) {
-        return false;
-    }
-
-    // 歩・香は最奥段、桂は最奥2段に打つと動けなくなるので打てない（暫定）。
-    if (is_dead_end_drop(color, type, to.y)) {
         return false;
     }
 

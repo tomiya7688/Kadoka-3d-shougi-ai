@@ -80,36 +80,6 @@ bool in_promotion_zone(Color color, std::uint8_t y) {
     return y >= 7 && y <= 9;
 }
 
-// {
-//   "責務": {"is_forced_promotion": "盤上移動の移動先が、成らずに残れない段かを判定する（強制成り）"},
-//   "処理": [
-//     "Pawn・Lance は移動先が手番の最奥段（先手 y=1、後手 y=9）なら true",
-//     "Knight は移動先が手番の最奥2段（先手 y∈{1,2}、後手 y∈{8,9}）なら true",
-//     "それ以外の駒種（成駒・金・銀・角・飛・王など）は false を返す"
-//   ],
-//   "引数": {
-//     "color": "動かす駒の手番",
-//     "type": "動かす駒の種類（成る前の駒種）",
-//     "y": "移動先の段（1..9）"
-//   },
-//   "戻り値": {"forced": "成らずに残れない移動先なら true"},
-//   "副作用": "なし",
-//   "補足": {"暫定（Issue #4〜#10で確定）": "最奥段・最奥2段の定義は暫定の既定値。銀・角・飛車には行き所制約を入れない"}
-// }
-bool is_forced_promotion(Color color, PieceType type, std::uint8_t y) {
-    // 手番から見た最奥段までの距離（最奥段は 0）。
-    const int rank_from_last = color == Color::Black ? static_cast<int>(y) - 1 : 9 - static_cast<int>(y);
-    switch (type) {
-        case PieceType::Pawn:
-        case PieceType::Lance:
-            return rank_from_last < 1;
-        case PieceType::Knight:
-            return rank_from_last < 2;
-        default:
-            return false;
-    }
-}
-
 }  // namespace
 
 // {
@@ -119,7 +89,6 @@ bool is_forced_promotion(Color color, PieceType type, std::uint8_t y) {
 //     "打ちなら promote と drop 以外の指定を退け、can_drop で検証してから持ち駒を1枚減らして配置する",
 //     "盤上移動なら from に手番側の駒があり、to が味方駒でなく、敵の王でないことを確認する",
 //     "捕獲した駒は取った側の持ち駒へ加える（成駒は基本駒へ戻す）",
-//     "盤上移動で歩・香が最奥段、桂が最奥2段へ動く時は promote が false なら失敗する（強制成り・暫定）",
 //     "promote が true なら成れる駒種かつ移動元か移動先が成りエリア内の時だけ成駒へ変える（打ちは対象外）",
 //     "手番を反転し、手数を1増やす"
 //   ],
@@ -179,11 +148,6 @@ std::optional<Position3D> apply_move(const Position3D& pos, const Move3D& move) 
             if (target.color == side || target.type == PieceType::King) {
                 return std::nullopt;
             }
-        }
-
-        // 強制成り（暫定）: 歩・香が最奥段、桂が最奥2段へ動く時は成らずに残れないので promote が必須。
-        if (!move.promote && is_forced_promotion(side, mover.type, move.to.y)) {
-            return std::nullopt;
         }
 
         // 成りの判定。成駒は成れず、移動元と移動先がともに成りエリア外の成りも不可。
