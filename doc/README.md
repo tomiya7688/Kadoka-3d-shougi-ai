@@ -19,6 +19,7 @@
 | 仕様 | [盤面と指し手の設計](specifications/POSITION_AND_MOVE.md) | 3座標・データ構造・シリアライズ方針 |
 | ロードマップ | [本家追随ロードマップ](roadmap/UPSTREAM_PARITY.md) | 本家 Kadoka Shougi AI の機能との対応と追随計画 |
 | 参考 | [参考資料](references/REFERENCES.md) | 一次資料、本家の設計参照、3D将棋の類例、利用時の注意 |
+| 開発 | [作業ループの手順](development/WORK_LOOP.md) | 作業の7種類、1ラウンド8〜12件の並列、PR・学習の規則 |
 
 ## 読み方
 
