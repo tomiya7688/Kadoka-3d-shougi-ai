@@ -21,7 +21,7 @@
 | tests/ | 駒の利き、局面、王手、対局、API、性能回帰 | 実装と同時に整備 |
 | doc/ | 正本仕様、設計、参考資料 | 未決事項を確定事項として扱わない |
 
-現状（2026-12-20）: 上表の engine/ はまだ作成しておらず、Coreの実装は `engine3d/` に置いています。`engine3d/src/` には、座標型（types）、局面（position）、歩香桂銀金王の移動（step_moves、lance）、飛車（rook_moves）、角行（bishop_moves）、打ち判定（drop_rules）、着手適用（apply_move）、擬似合法手（pseudo_moves）、合法手・王手・詰み（legal_moves）、ヘッドレス対局（headless_game）、局面JSON（position_json）のソースがあります。公開ヘッダは `engine3d/include/kadoka/shogi3d/` に同名で置き、テストは `engine3d/tests/` の11件をCTestで実行します。飛車は直方体方式、角行は公式JSの計算式（Oi）の移植で遮蔽を判定します。AI、USI/CLI、Runtimeは未実装です。
+現状（2026-12-20）: 上表の engine/ はまだ作成しておらず、Coreの実装は `engine3d/` に置いています。`engine3d/src/` には、座標型（types）、局面（position）、歩香桂銀金王の移動（step_moves、lance）、飛車（rook_moves）、角行（bishop_moves）、打ち判定（drop_rules）、着手適用（apply_move）、擬似合法手（pseudo_moves）、合法手・王手・詰み（legal_moves）、ヘッドレス対局（headless_game）、局面JSON（position_json）、初期配置（initial_position）、千日手（repetition）、駒割評価（evaluate）のソースがあります。公開ヘッダは `engine3d/include/kadoka/shogi3d/` に同名で置き、テストは `engine3d/tests/` の14件をCTestで実行します。飛車は直方体方式、角行は公式JSの計算式（Oi）の移植で遮蔽を判定します。AI、USI/CLIは未実装です。Runtimeは、ヘッドレス対局のみ実装しています。
 
 依存方向（概念）:
 
@@ -74,7 +74,7 @@ Evaluate / Evaluate Learning / Hyper Fast / Mine Learning / Tree AI / Kadoka Bes
 4. AI抜きでHeadless対局可能、Runtimeの不正応答耐性、時計、棋譜が揃う。
 5. AIファミリーと学習に入る。CPU単体CIで完走する最小検証を維持。
 
-**未決**: 将棋ったー版の初期局面完全列挙、成り範囲、打ち歩詰め、千日手・入玉、公式実装における王手条件など。外部サイトに書かれていない挙動は実盤面の再現試験とともにIssueで解決する。
+**未決**: 成り範囲、打ち歩詰め（暫定実装は Issue #4〜#10 で確定）、入玉（持将棋・入玉宣言は未実装）、公式実装における王手条件など。外部サイトに書かれていない挙動は実盤面の再現試験とともにIssueで解決する。
 
 ## 設計の更新ルール
 
