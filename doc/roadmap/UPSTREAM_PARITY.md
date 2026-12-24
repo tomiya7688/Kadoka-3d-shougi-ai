@@ -116,3 +116,10 @@
 - [M1 3D Core #4〜#10 / #18](https://github.com/tomiya7688/Kadoka-3d-shougi-ai/issues/1) — 最優先の正しさ。
 - [M2 Runtime #11〜#14 / #22](https://github.com/tomiya7688/Kadoka-3d-shougi-ai/issues/1) — 本家契約への追随。
 - [M3/M4 AI・学習・UI #15〜#17 / #19〜#20 / #23〜#26](https://github.com/tomiya7688/Kadoka-3d-shougi-ai/issues/1) — 基盤完成後に着手。
+
+## 追加の進捗（ラウンド1）
+
+- #3 C++ のビルドと ctest を回す CI を追加しました（PR #63。既存の文書検査はそのまま）。
+- #15 静的な駒割評価 `evaluate_material` を追加しました（PR #64）。探索は未実装です。
+- #7 角行の遮蔽計算の性能は未達です。空盤の角の利きが、中央約33 µs・隅約42〜49 µs・端約19 µs で、いずれも 10 µs を超えました（推定の原因は vector の確保と std::find の重複排除）。最適化は次の作業です。
+- #24 学習の最小 Pipeline を計画しました（生成→学習→評価、1コア。実行はしていません）。
