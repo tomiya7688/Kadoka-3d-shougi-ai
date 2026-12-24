@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -56,49 +57,29 @@ int sign_of(int v) {
 }
 
 // {
-//   "責務": {"is_blocked_by_bishop_path": "角行の移動 from→to の遮蔽集合のいずれかのマスに駒があるかを判定する"},
+//   "責務": {"collect_bishop_blocking_squares": "角行の移動 from→to の遮蔽集合を、呼び出し側の出力先 result に詰めて求める"},
 //   "処理": [
-//     "bishop_blocking_squares で遮蔽集合を求める",
-//     "集合の各マスについて盤面に駒（空でない）があれば true を返す",
-//     "集合が空、または全マスが空なら false を返す"
-//   ],
-//   "引数": {
-//     "board": "現在の盤面",
-//     "from": "始点（盤内であること）",
-//     "to": "終点（盤内であること）"
-//   },
-//   "戻り値": {"blocked": "遮蔽集合に駒が1つでもあれば true"},
-//   "補足": {"終点の駒": "終点は遮蔽集合に含まれないため、終点の敵駒（捕獲）は遮蔽として扱わない"}
-// }
-bool is_blocked_by_bishop_path(const Board3D& board, Square3D from, Square3D to) {
-    for (const Square3D& sq : bishop_blocking_squares(from, to)) {
-        if (!board[square_index(sq)].empty()) {
-            return true;
-        }
-    }
-    return false;
-}
-
-}  // namespace
-
-// {
-//   "責務": {"bishop_blocking_squares": "角行の移動 from→to で遮蔽に使われるマスの集合を公式仕様（関数 Oi）どおりに求める"},
-//   "処理": [
-//     "各軸の差 d = to - from を求め、絶対値の最大 n を得る。n が 0 なら空集合を返す",
+//     "result を空にして、容量は再利用する",
+//     "各軸の差 d = to - from を求め、絶対値の最大 n を得る。n が 0 なら空集合のまま戻る",
 //     "平面ペア (x,y,z)、(x,z,y)、(y,z,x) の順に、(o,s,c) の |d[o]| と |d[s]| が n に等しいものだけを見る",
 //     "l = 1..n について、c 軸の範囲 lo..hi（from と to の間を l 以内に広げた範囲）を求める",
 //     "c 軸の値 dc を lo..hi で走査し、p[o] = from[o] + sign(d[o])*l、p[s] = from[s] + sign(d[s])*l、p[c] = dc とする",
-//     "p が to と一致せず盤内なら、重複を除いて集合に追加する"
+//     "p が to と一致せず盤内なら、729 ビットの bitset で重複を判定し、未追加のマスだけを追加する"
 //   ],
 //   "引数": {
 //     "from": "始点（盤内であること）",
-//     "to": "終点（盤内であること）"
+//     "to": "終点（盤内であること）",
+//     "result": "遮蔽集合の出力先。呼び出し前の内容は破棄される"
 //   },
-//   "戻り値": {"squares": "遮蔽集合。重複なし。始点と終点は含まない。差が角行の形でなければ空"},
-//   "補足": {"由来": "公式サイトの現行仕様の関数 Oi を移植したもの。平面ペアの順序は (x,y,z)、(x,z,y)、(y,z,x)"}
+//   "戻り値": {"なし": "戻り値はない。結果は result に入る"},
+//   "副作用": {"result": "内容が遮蔽集合で置き換わる。容量は増えることがあるが、呼び出しごとの確保は減らせる"},
+//   "補足": {
+//     "重複判定": "std::find による O(k²) の線形探索をやめ、添字に対応する bitset で O(1) に判定する",
+//     "由来": "公式サイトの現行仕様の関数 Oi を移植したもの。平面ペアの順序は (x,y,z)、(x,z,y)、(y,z,x)"
+//   }
 // }
-std::vector<Square3D> bishop_blocking_squares(Square3D from, Square3D to) {
-    std::vector<Square3D> result;
+void collect_bishop_blocking_squares(Square3D from, Square3D to, std::vector<Square3D>& result) {
+    result.clear();
     const std::array<int, 3> f{from.x, from.y, from.z};
     const std::array<int, 3> t{to.x, to.y, to.z};
 
@@ -109,8 +90,11 @@ std::vector<Square3D> bishop_blocking_squares(Square3D from, Square3D to) {
         n = std::max(n, std::abs(d[axis]));
     }
     if (n == 0) {
-        return result;
+        return;
     }
+
+    // 重複判定用。添字 0..728 に対応するビットが立っていれば追加済みとする。
+    std::bitset<kSquareCount> seen;
 
     // 平面ペア (o, s, c) の並び。o と s の差が絶対値 n の軸、c が残りの軸。
     constexpr std::array<std::array<std::size_t, 3>, 3> kPlanePairs{{
@@ -156,13 +140,65 @@ std::vector<Square3D> bishop_blocking_squares(Square3D from, Square3D to) {
                                   static_cast<std::uint8_t>(p[1]),
                                   static_cast<std::uint8_t>(p[2])};
                 // 重複を除いて追加する。
-                if (std::find(result.begin(), result.end(), sq) == result.end()) {
+                const std::size_t index = square_index(sq);
+                if (!seen.test(index)) {
+                    seen.set(index);
                     result.push_back(sq);
                 }
             }
         }
     }
+}
 
+// {
+//   "責務": {"is_blocked_by_bishop_path": "角行の移動 from→to の遮蔽集合のいずれかのマスに駒があるかを判定する"},
+//   "処理": [
+//     "collect_bishop_blocking_squares で遮蔽集合を buffer に求める（buffer の容量は呼び出し側で再利用される）",
+//     "集合の各マスについて盤面に駒（空でない）があれば true を返す",
+//     "集合が空、または全マスが空なら false を返す"
+//   ],
+//   "引数": {
+//     "board": "現在の盤面",
+//     "from": "始点（盤内であること）",
+//     "to": "終点（盤内であること）",
+//     "buffer": "遮蔽集合の作業領域。呼び出しのたびに内容が書き換わる"
+//   },
+//   "戻り値": {"blocked": "遮蔽集合に駒が1つでもあれば true"},
+//   "副作用": {"buffer": "遮蔽集合で内容が置き換わる"},
+//   "補足": {"終点の駒": "終点は遮蔽集合に含まれないため、終点の敵駒（捕獲）は遮蔽として扱わない"}
+// }
+bool is_blocked_by_bishop_path(const Board3D& board, Square3D from, Square3D to,
+                               std::vector<Square3D>& buffer) {
+    collect_bishop_blocking_squares(from, to, buffer);
+    for (const Square3D& sq : buffer) {
+        if (!board[square_index(sq)].empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+// {
+//   "責務": {"bishop_blocking_squares": "角行の移動 from→to で遮蔽に使われるマスの集合を公式仕様（関数 Oi）どおりに求める"},
+//   "処理": [
+//     "空の結果を用意し、collect_bishop_blocking_squares で遮蔽集合を求める",
+//     "各軸の差 d = to - from を求め、絶対値の最大 n を得る。n が 0 なら空集合を返す",
+//     "平面ペア (x,y,z)、(x,z,y)、(y,z,x) の順に、(o,s,c) の |d[o]| と |d[s]| が n に等しいものだけを見る",
+//     "l = 1..n について、c 軸の範囲 lo..hi（from と to の間を l 以内に広げた範囲）を求める",
+//     "c 軸の値 dc を lo..hi で走査し、p が to と一致せず盤内なら、重複を除いて集合に追加する"
+//   ],
+//   "引数": {
+//     "from": "始点（盤内であること）",
+//     "to": "終点（盤内であること）"
+//   },
+//   "戻り値": {"squares": "遮蔽集合。重複なし。始点と終点は含まない。差が角行の形でなければ空"},
+//   "補足": {"由来": "公式サイトの現行仕様の関数 Oi を移植したもの。平面ペアの順序は (x,y,z)、(x,z,y)、(y,z,x)"}
+// }
+std::vector<Square3D> bishop_blocking_squares(Square3D from, Square3D to) {
+    std::vector<Square3D> result;
+    collect_bishop_blocking_squares(from, to, result);
     return result;
 }
 
@@ -189,6 +225,10 @@ std::vector<Square3D> bishop_destinations(const Board3D& board, Color mover, Squ
         return result;
     }
 
+    // 遮蔽集合の作業領域を全候補で1つ再利用し、候補ごとの vector 確保を避ける。
+    std::vector<Square3D> blockers;
+    blockers.reserve(kSquareCount);
+
     for (std::size_t index = 0; index < kSquareCount; ++index) {
         const Square3D to = square_from_index(static_cast<std::uint16_t>(index));
         if (to == from) {
@@ -203,7 +243,7 @@ std::vector<Square3D> bishop_destinations(const Board3D& board, Color mover, Squ
         }
 
         // 公式の遮蔽集合に駒があれば移動できない。
-        if (is_blocked_by_bishop_path(board, from, to)) {
+        if (is_blocked_by_bishop_path(board, from, to, blockers)) {
             continue;
         }
 
