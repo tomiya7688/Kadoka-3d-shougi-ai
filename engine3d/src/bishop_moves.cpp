@@ -151,28 +151,167 @@ void collect_bishop_blocking_squares(Square3D from, Square3D to, std::vector<Squ
 }
 
 // {
-//   "責務": {"is_blocked_by_bishop_path": "角行の移動 from→to の遮蔽集合のいずれかのマスに駒があるかを判定する"},
+//   "責務": {"kBishopPlanePairs": "角行の遮蔽走査で使う平面ペア (o, s, c) の並びを定める"},
+//   "処理": ["平面ペアは (x,y,z)、(x,z,y)、(y,z,x) の順に並べる。collect_bishop_blocking_squares と同じ順序"],
+//   "補足": {"要素": "各要素は {o, s, c} の軸番号（0=x, 1=y, 2=z）"}
+// }
+constexpr std::array<std::array<std::size_t, 3>, 3> kBishopPlanePairs{{
+    {0, 1, 2},
+    {0, 2, 1},
+    {1, 2, 0},
+}};
+
+// {
+//   "責務": {"BishopLineTable": "始点から見た角行の遮蔽線の占有を、盤面から一度だけ求めて保持する"},
+//   "フィールド": {
+//     "bits": "添字 line_slot(plane, quadrant, l) の要素。c 軸の値 v（1..9）の占有を bit (v-1) で持つ。盤外になる線は 0"
+//   },
+//   "補足": {
+//     "目的": "遮蔽判定のたびに盤面を走査せず、同じ線の占有を移動先の全候補で再利用する",
+//     "有効範囲": "bishop_destinations の1回の呼び出しの中だけで使う"
+//   }
+// }
+struct BishopLineTable {
+    std::array<std::uint32_t, 3 * 4 * 9> bits{};
+};
+
+// {
+//   "責務": {"line_slot": "平面・符号組・距離から BishopLineTable の添字を求める"},
+//   "処理": ["(plane * 4 + quadrant) * 9 + l を返す"],
+//   "引数": {
+//     "plane": "平面ペアの番号 0..2",
+//     "quadrant": "o 軸と s 軸の符号組 0..3。bit0 は o 軸が正、bit1 は s 軸が正",
+//     "l": "始点からの距離 0..8"
+//   },
+//   "戻り値": {"slot": "BishopLineTable::bits の添字"}
+// }
+constexpr std::size_t line_slot(std::size_t plane, std::size_t quadrant, int l) {
+    return (plane * 4 + quadrant) * 9 + static_cast<std::size_t>(l);
+}
+
+// {
+//   "責務": {"build_bishop_line_table": "始点 from から各遮蔽線の c 軸占有を求めて table に詰める"},
 //   "処理": [
-//     "collect_bishop_blocking_squares で遮蔽集合を buffer に求める（buffer の容量は呼び出し側で再利用される）",
-//     "集合の各マスについて盤面に駒（空でない）があれば true を返す",
-//     "集合が空、または全マスが空なら false を返す"
+//     "平面 plane = 0..2、符号組 quadrant = 0..3、距離 l = 1..8 の全組について、o 軸と s 軸の座標を求める",
+//     "o 軸か s 軸が盤外の組は線を 0 のまま残す",
+//     "盤内の組は c 軸の値 v = 1..9 を走査し、駒があるマスに対応するビットを立てる"
 //   ],
 //   "引数": {
 //     "board": "現在の盤面",
 //     "from": "始点（盤内であること）",
-//     "to": "終点（盤内であること）",
-//     "buffer": "遮蔽集合の作業領域。呼び出しのたびに内容が書き換わる"
+//     "table": "結果の出力先。呼び出し前の内容は上書きされる"
+//   },
+//   "戻り値": {"なし": "戻り値はない。結果は table に入る"},
+//   "副作用": {"table": "内容が全て書き換わる"},
+//   "補足": {"計算量": "最大 3 * 4 * 8 * 9 = 864 マスの参照で、1回の bishop_destinations あたり一度だけ行う"}
+// }
+void build_bishop_line_table(const Board3D& board, Square3D from, BishopLineTable& table) {
+    const std::array<int, 3> f{from.x, from.y, from.z};
+    table.bits.fill(0);
+
+    for (std::size_t plane = 0; plane < kBishopPlanePairs.size(); ++plane) {
+        const std::size_t o = kBishopPlanePairs[plane][0];
+        const std::size_t s = kBishopPlanePairs[plane][1];
+        const std::size_t c = kBishopPlanePairs[plane][2];
+
+        for (std::size_t quadrant = 0; quadrant < 4; ++quadrant) {
+            const int so = (quadrant & 1u) != 0 ? 1 : -1;
+            const int ss = (quadrant & 2u) != 0 ? 1 : -1;
+
+            for (int l = 1; l <= 8; ++l) {
+                const int po = f[o] + so * l;
+                const int ps = f[s] + ss * l;
+                // 盤外の線は占有を持たないまま 0 で残す。
+                if (po < 1 || po > 9 || ps < 1 || ps > 9) {
+                    continue;
+                }
+
+                std::uint32_t line = 0;
+                for (int v = 1; v <= 9; ++v) {
+                    std::array<int, 3> p{};
+                    p[o] = po;
+                    p[s] = ps;
+                    p[c] = v;
+                    const Square3D sq{static_cast<std::uint8_t>(p[0]),
+                                      static_cast<std::uint8_t>(p[1]),
+                                      static_cast<std::uint8_t>(p[2])};
+                    if (!board[square_index(sq)].empty()) {
+                        line |= 1u << (v - 1);
+                    }
+                }
+                table.bits[line_slot(plane, quadrant, l)] = line;
+            }
+        }
+    }
+}
+
+// {
+//   "責務": {"is_blocked_by_bishop_path": "角行の移動 from→to の遮蔽集合のいずれかのマスに駒があるかを判定する"},
+//   "処理": [
+//     "各軸の差 d = to - from の絶対値の最大 n を求め、n が 0 なら false を返す",
+//     "平面ペアの順に、|d[o]| と |d[s]| が n に等しいものだけを見る",
+//     "符号組を差の符号から求め、l = 1..n の各線について、c 軸の範囲（from と to の間を from から l 以内に限り、盤内 1..9 に限る）と線の占有の共通部分を求める",
+//     "l が n のときは、c 軸が to と一致するマスを終点自身として除く",
+//     "共通部分に駒があれば true を返し、最後まで無ければ false を返す"
+//   ],
+//   "引数": {
+//     "table": "build_bishop_line_table で作った始点の遮蔽線の占有",
+//     "from": "始点（盤内であること）",
+//     "to": "終点（盤内であること）"
 //   },
 //   "戻り値": {"blocked": "遮蔽集合に駒が1つでもあれば true"},
-//   "副作用": {"buffer": "遮蔽集合で内容が置き換わる"},
-//   "補足": {"終点の駒": "終点は遮蔽集合に含まれないため、終点の敵駒（捕獲）は遮蔽として扱わない"}
+//   "補足": {
+//     "同値性": "collect_bishop_blocking_squares の遮蔽集合と同じマスを判定する。重複は判定結果に影響しないため除去しない",
+//     "終点の駒": "終点は遮蔽集合に含まれないため、終点の敵駒（捕獲）は遮蔽として扱わない"
+//   }
 // }
-bool is_blocked_by_bishop_path(const Board3D& board, Square3D from, Square3D to,
-                               std::vector<Square3D>& buffer) {
-    collect_bishop_blocking_squares(from, to, buffer);
-    for (const Square3D& sq : buffer) {
-        if (!board[square_index(sq)].empty()) {
-            return true;
+bool is_blocked_by_bishop_path(const BishopLineTable& table, Square3D from, Square3D to) {
+    const std::array<int, 3> f{from.x, from.y, from.z};
+    const std::array<int, 3> t{to.x, to.y, to.z};
+
+    std::array<int, 3> d{};
+    int n = 0;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        d[axis] = t[axis] - f[axis];
+        n = std::max(n, std::abs(d[axis]));
+    }
+    if (n == 0) {
+        return false;
+    }
+
+    for (std::size_t plane = 0; plane < kBishopPlanePairs.size(); ++plane) {
+        const std::size_t o = kBishopPlanePairs[plane][0];
+        const std::size_t s = kBishopPlanePairs[plane][1];
+        const std::size_t c = kBishopPlanePairs[plane][2];
+        if (std::abs(d[o]) != n || std::abs(d[s]) != n) {
+            continue;
+        }
+
+        // 符号組は差の符号から求める。表の符号組の添字と一致させる。
+        const std::size_t quadrant = (d[o] > 0 ? 1u : 0u) | (d[s] > 0 ? 2u : 0u);
+
+        for (int l = 1; l <= n; ++l) {
+            const std::uint32_t line = table.bits[line_slot(plane, quadrant, l)];
+            if (line == 0) {
+                continue;
+            }
+
+            // c 軸は from と to の間を、from から l 以内に限り、さらに盤内 1..9 に限った範囲とする。
+            const int lo = std::max({std::min(f[c], t[c]), f[c] - l, 1});
+            const int hi = std::min({std::max(f[c], t[c]), f[c] + l, 9});
+            if (lo > hi) {
+                continue;
+            }
+            const std::uint32_t range = ((1u << (hi - lo + 1)) - 1u) << (lo - 1);
+            std::uint32_t hits = line & range;
+
+            // l が n のとき o・s 軸は to と一致するため、c 軸が to と一致するマスは終点自身として除く。
+            if (l == n) {
+                hits &= ~(1u << (t[c] - 1));
+            }
+            if (hits != 0) {
+                return true;
+            }
         }
     }
     return false;
@@ -208,7 +347,7 @@ std::vector<Square3D> bishop_blocking_squares(Square3D from, Square3D to) {
 //     "from が盤外なら空を返す",
 //     "盤内の全地点を添字の昇順に走査する",
 //     "始点自身と幾何条件を満たさない地点を除外する",
-//     "公式の遮蔽集合（bishop_blocking_squares）に駒があれば遮蔽されるとして除外する",
+//     "公式の遮蔽集合（is_blocked_by_bishop_path が走査するマス）に駒があれば遮蔽されるとして除外する",
 //     "終点の駒が味方なら除外し、空または敵駒なら候補に含める"
 //   ],
 //   "引数": {
@@ -225,9 +364,9 @@ std::vector<Square3D> bishop_destinations(const Board3D& board, Color mover, Squ
         return result;
     }
 
-    // 遮蔽集合の作業領域を全候補で1つ再利用し、候補ごとの vector 確保を避ける。
-    std::vector<Square3D> blockers;
-    blockers.reserve(kSquareCount);
+    // 始点から見た遮蔽線の占有は盤面だけで決まるため、候補ごとの走査の前に一度だけ求める。
+    BishopLineTable table;
+    build_bishop_line_table(board, from, table);
 
     for (std::size_t index = 0; index < kSquareCount; ++index) {
         const Square3D to = square_from_index(static_cast<std::uint16_t>(index));
@@ -243,7 +382,7 @@ std::vector<Square3D> bishop_destinations(const Board3D& board, Color mover, Squ
         }
 
         // 公式の遮蔽集合に駒があれば移動できない。
-        if (is_blocked_by_bishop_path(board, from, to, blockers)) {
+        if (is_blocked_by_bishop_path(table, from, to)) {
             continue;
         }
 
