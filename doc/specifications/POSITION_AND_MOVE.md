@@ -42,6 +42,13 @@ struct Move3D {
 - 盤／持ち駒／手番／ply／バージョンを欠かさず記録する。入力エラーは型付きの失敗として扱う。
 - 公開契約確定後は本家の `PlayerObservation/PlayerAction/ActionResult` と同じ責務を持つ3D版schemaをversion付きで定義する。2D形式との互換を偽装しない。
 
+## 観測と投了の schema 名（Issue #11 の採用案）
+
+- 観測の schema 名は `kadoka.3d.player_observation`、`"version": 1` とする。2D 版の `kadoka.player_observation` と同じ形にする。
+- 投了は観測に含めず、行動の schema `kadoka.3d.player_action` の `"type": "resign"` として表す。着手記法とは別の行動にする。
+- 退けた案: 投了を着手の一種として記法に入れる案（着手記法の `x,y,z-x,y,z` と衝突し、解析が複雑になるため）。
+- 実装への反映（JSON の schema 名の出力）は次のラウンドで行う。現状の実装は仮の名前を JSON に含めていない。
+
 ## 暫定fixture例（説明用。確定schemaではない）
 
 ```json
