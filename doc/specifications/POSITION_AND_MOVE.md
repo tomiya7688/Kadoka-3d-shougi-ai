@@ -80,6 +80,9 @@ struct Move3D {
 > 要約: 1行1局面で、非空マスだけを列挙する形式（案B）を採ります。現行の暫定 JSON（`kadoka.3d.position.draft`）と同形にするため、互換の確認が最も少なく済みます。
 
 - **採用案（案B）**: `pieces` に `{x,y,z,piece,color}` を列挙します。`hands`、`side_to_move`、`ply` を同じ行に持ちます。
-- **GameAux（対局の補助情報）**: `game_id`、`ply`、`event_index`、`event_type`、`actor`、`action`、`result`、`clock` を持つ案です。
-- **未確定**: ファイルサイズは未計測です（推定）。盤面と補助情報を同じファイルに置くか。持ち駒が 0 枚の表記。schema 名。
+- **GameAux（対局の補助情報）**: `game_id`、`ply`、`event_index`、`event_type`、`actor`、`action`、`result`、`clock` を持つ案です。実装は `engine3d/include/kadoka/shogi3d/game_aux.hpp` の `GameAuxEvent` と `to_json_line` で、1行1手の JSON を作ります。
+  - `event_type` は `move` のみ、`actor` は `black` / `white`、`result` は `accepted` / `illegal`、`action` は `format_move` の着手記法です。
+  - `clock` は `{"black_ms":..,"white_ms":..}` の残り時間（ミリ秒）です。
+  - 投了など他の出来事の種類、拒否の理由は未確定のため含めません。
+- **未確定**: ファイルサイズは未計測です（推定）。盤面と補助情報を同じファイルに置くか。持ち駒が 0 枚の表記。schema 名（GameAux の行には含めません）。
 - **比較して退けた案**: 729 要素の配列（案A）は、行長が固定で学習には便利ですが、人が読みにくく、既存 draft と合わなくなるため採りません。
