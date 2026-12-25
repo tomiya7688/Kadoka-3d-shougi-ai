@@ -15,6 +15,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -621,10 +622,53 @@ std::optional<AiResponse> parse_ai_response(std::string_view line,
 }
 
 // {
+//   "責務": {"validate_sandbox_limits": "sandbox の上限が起動に使える値かを確かめる"},
+//   "処理": [
+//     "cpu_seconds が 0 なら拒否する（exec 直後に SIGXCPU で止まるため）",
+//     "address_space_bytes が 0 なら拒否する"
+//   ],
+//   "引数": {
+//     "limits": "検査する上限",
+//     "error": "拒否した理由を入れる出力先。nullptr 可（成功時は空文字にする）"
+//   },
+//   "戻り値": {"valid": "上限が使えるなら true、拒否するなら false"},
+//   "エラー": "例外は投げず、拒否は false と error で返す",
+//   "副作用": "error が nullptr でなければ、その文字列を書き換える"
+// }
+bool validate_sandbox_limits(const AiSandboxLimits& limits, std::string* error) {
+    if (limits.cpu_seconds == 0) {
+        set_error(error, "sandbox の CPU 時間の上限は 1 秒以上にしてください");
+        return false;
+    }
+    if (limits.address_space_bytes == 0) {
+        set_error(error, "sandbox のアドレス空間の上限は 1 バイト以上にしてください");
+        return false;
+    }
+    set_error(error, "");
+    return true;
+}
+
+// {
+//   "責務": {"build_child_environment": "子プロセスへ渡す環境変数の一覧を組み立てる"},
+//   "処理": [
+//     "親の環境変数は読まず、PATH=<limits.path> の1件だけを作る",
+//     "exec に渡せるように、文字列の並びを返す"
+//   ],
+//   "引数": {"limits": "環境変数の値を持つ上限の構造体"},
+//   "戻り値": {"env": "\"NAME=value\" 形式の環境変数の一覧。親の環境は含まない"},
+//   "副作用": "なし（プロセスを起動しない純粋な関数）"
+// }
+std::vector<std::string> build_child_environment(const AiSandboxLimits& limits) {
+    std::vector<std::string> env;
+    env.push_back("PATH=" + limits.path);
+    return env;
+}
+
+// {
 //   "責務": {"run_ai_process": "外部 AI を1回起動し、要求1行を渡して応答1行を得る"},
 //   "処理": [
-//     "program が絶対パスか確かめ、標準入出力の pipe と exec 失敗報告用の pipe を作る",
-//     "fork し、子では標準入出力を pipe へ繋いで execve する（失敗は親へ報告して終了する）",
+//     "program が絶対パスか、sandbox の上限が有効かを確かめ、標準入出力の pipe と exec 失敗報告用の pipe を作る",
+//     "fork し、子では標準入出力を pipe へ繋ぎ、setrlimit で CPU 時間とアドレス空間を制限してから execve する（失敗は親へ報告して終了する）",
 //     "親は要求1行を書き込んで入力を閉じ、期限まで標準出力を読む",
 //     "期限超過または上限超過なら SIGKILL で止めて回収し、結果の区分を返す",
 //     "標準出力の最初の1行を line に入れる"
@@ -633,13 +677,19 @@ std::optional<AiResponse> parse_ai_response(std::string_view line,
 //   "戻り値": {"result": "実行結果の区分・応答行・失敗理由"},
 //   "エラー": "失敗は区分と error で返し、例外は投げない",
 //   "副作用": "子プロセスを起動して回収する。SIGPIPE の設定は呼び出しの前後で元に戻す",
-//   "補足": "環境変数は PATH のみ固定値で渡す。CPU・メモリ・ネットワークの制限は未実装"
+//   "補足": "環境変数は sandbox.path による PATH のみ。ネットワークの制限は未実装"
 // }
 AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view request_line) {
     AiProcessResult result;
     if (spec.program.empty() || spec.program[0] != '/') {
         result.status = AiProcessStatus::SpawnFailed;
         result.error = "実行ファイルは絶対パスで指定してください";
+        return result;
+    }
+    std::string limit_error;
+    if (!validate_sandbox_limits(spec.sandbox, &limit_error)) {
+        result.status = AiProcessStatus::SpawnFailed;
+        result.error = limit_error;
         return result;
     }
     if (has_newline(request_line)) {
@@ -669,7 +719,7 @@ AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view reque
         fcntl(p[1], F_SETFD, FD_CLOEXEC);
     }
 
-    // argv は program と引数。環境変数は PATH だけを固定値で渡す。
+    // argv は program と引数。環境変数は親の環境を引き継がず、sandbox の PATH だけを渡す。
     std::vector<std::string> argv_store;
     argv_store.push_back(spec.program);
     for (const std::string& a : spec.args) {
@@ -680,8 +730,18 @@ AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view reque
         argv.push_back(a.data());
     }
     argv.push_back(nullptr);
-    char env_path[] = "PATH=/usr/bin:/bin";
-    char* envp[] = {env_path, nullptr};
+    std::vector<std::string> env_store = build_child_environment(spec.sandbox);
+    std::vector<char*> envp;
+    for (std::string& e : env_store) {
+        envp.push_back(e.data());
+    }
+    envp.push_back(nullptr);
+
+    // 子で使う上限は fork の前に作る。子では確保を避けるため、既存の値を渡すだけにする。
+    const rlimit cpu_limit{static_cast<rlim_t>(spec.sandbox.cpu_seconds),
+                           static_cast<rlim_t>(spec.sandbox.cpu_seconds)};
+    const rlimit as_limit{static_cast<rlim_t>(spec.sandbox.address_space_bytes),
+                          static_cast<rlim_t>(spec.sandbox.address_space_bytes)};
 
     // 子プロセスへ渡す前に fork する。子は pipe の端を繋いで exec する。
     const pid_t pid = fork();
@@ -694,7 +754,14 @@ AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view reque
     if (pid == 0) {
         dup2(in_pipe[0], STDIN_FILENO);
         dup2(out_pipe[1], STDOUT_FILENO);
-        execve(spec.program.c_str(), argv.data(), envp);
+        // 上限を設定してから exec する。設定に失敗したら exec せず、errno を親へ知らせて終了する。
+        if (setrlimit(RLIMIT_CPU, &cpu_limit) != 0 || setrlimit(RLIMIT_AS, &as_limit) != 0) {
+            const int saved_limit_errno = errno;
+            ssize_t ignored_limit = write(err_pipe[1], &saved_limit_errno, sizeof(saved_limit_errno));
+            (void)ignored_limit;
+            _exit(127);
+        }
+        execve(spec.program.c_str(), argv.data(), envp.data());
         // exec に失敗したら errno を親へ知らせて終了する。
         const int saved = errno;
         ssize_t ignored = write(err_pipe[1], &saved, sizeof(saved));

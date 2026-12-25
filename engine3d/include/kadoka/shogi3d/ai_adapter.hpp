@@ -72,22 +72,74 @@ std::optional<AiResponse> parse_ai_response(std::string_view line,
                                             std::int64_t expected_id,
                                             std::string* error);
 
+// 子プロセスの既定の CPU 時間上限（秒）です。RLIMIT_CPU に渡します。
+inline constexpr std::uint64_t kAiSandboxDefaultCpuSeconds = 10;
+// 子プロセスの既定のアドレス空間上限（バイト、1GiB）です。RLIMIT_AS に渡します。
+inline constexpr std::uint64_t kAiSandboxDefaultAddressSpaceBytes = 1024ULL * 1024ULL * 1024ULL;
+// 子プロセスへ渡す既定の PATH の値です。環境変数はこの PATH だけになります。
+inline constexpr char kAiSandboxDefaultPath[] = "/usr/bin:/bin";
+
 // {
-//   "責務": {"AiProcessSpec": "外部 AI の起動条件（実行ファイル・引数・期限・出力上限）を表す"},
+//   "責務": {"AiSandboxLimits": "外部 AI の子プロセスに課す上限と環境変数を表す"},
+//   "フィールド": {
+//     "cpu_seconds": "CPU 時間の上限（秒）。exec の前に RLIMIT_CPU として設定する。0 は不可",
+//     "address_space_bytes": "アドレス空間の上限（バイト）。exec の前に RLIMIT_AS として設定する。0 は不可",
+//     "path": "子プロセスの環境変数 PATH の値。親の環境は引き継がない"
+//   },
+//   "補足": {"既定値": "CPU 10 秒、アドレス空間 1GiB、PATH は /usr/bin:/bin", "未実装": "ネットワークの禁止は含まない（Issue #22 の残り）"}
+// }
+struct AiSandboxLimits {
+    std::uint64_t cpu_seconds{kAiSandboxDefaultCpuSeconds};                 // CPU 時間の上限（秒）
+    std::uint64_t address_space_bytes{kAiSandboxDefaultAddressSpaceBytes};  // アドレス空間の上限（バイト）
+    std::string path{kAiSandboxDefaultPath};                                 // 子の環境変数 PATH
+};
+
+// {
+//   "責務": {"AiProcessSpec": "外部 AI の起動条件（実行ファイル・引数・期限・出力上限・sandbox）を表す"},
 //   "フィールド": {
 //     "program": "実行ファイルの絶対パス。相対パスは拒否する",
 //     "args": "argv[1] 以降の引数",
 //     "timeout_ms": "壁時計による期限（ミリ秒）。超えたら SIGKILL で止める",
-//     "max_output_bytes": "標準出力の上限（バイト）。超えたら kill して拒否する"
+//     "max_output_bytes": "標準出力の上限（バイト）。超えたら kill して拒否する",
+//     "sandbox": "CPU 時間・アドレス空間の上限と、子の環境変数 PATH。既定値を持つ"
 //   },
-//   "補足": {"環境": "環境変数は PATH だけを固定値で渡す", "未実装": "CPU・メモリ・ネットワークの制限は含まない（設計の未確定事項）"}
+//   "補足": {"環境": "環境変数は sandbox.path による PATH だけを固定値で渡す", "未実装": "ネットワークの制限は含まない（設計の未確定事項）"}
 // }
 struct AiProcessSpec {
     std::string program;                // 実行ファイルの絶対パス
     std::vector<std::string> args;      // 引数
     int timeout_ms{1000};               // 期限（ミリ秒）
     std::size_t max_output_bytes{65536}; // 標準出力の上限（バイト）
+    AiSandboxLimits sandbox{};          // 子プロセスの上限と環境変数
 };
+
+// {
+//   "責務": {"validate_sandbox_limits": "sandbox の上限が起動に使える値かを確かめる"},
+//   "処理": [
+//     "cpu_seconds が 0 なら拒否する（exec 直後に SIGXCPU で止まるため）",
+//     "address_space_bytes が 0 なら拒否する"
+//   ],
+//   "引数": {
+//     "limits": "検査する上限",
+//     "error": "拒否した理由を入れる出力先。nullptr 可（成功時は空文字にする）"
+//   },
+//   "戻り値": {"valid": "上限が使えるなら true、拒否するなら false"},
+//   "エラー": "例外は投げず、拒否は false と error で返す",
+//   "副作用": "error が nullptr でなければ、その文字列を書き換える"
+// }
+bool validate_sandbox_limits(const AiSandboxLimits& limits, std::string* error);
+
+// {
+//   "責務": {"build_child_environment": "子プロセスへ渡す環境変数の一覧を組み立てる"},
+//   "処理": [
+//     "親の環境変数は読まず、PATH=<limits.path> の1件だけを作る",
+//     "exec に渡せるように、文字列の並びを返す"
+//   ],
+//   "引数": {"limits": "環境変数の値を持つ上限の構造体"},
+//   "戻り値": {"env": "\"NAME=value\" 形式の環境変数の一覧。親の環境は含まない"},
+//   "副作用": "なし（プロセスを起動しない純粋な関数）"
+// }
+std::vector<std::string> build_child_environment(const AiSandboxLimits& limits);
 
 // {
 //   "責務": {"AiProcessStatus": "外部 AI の実行結果の区分を表す"},
