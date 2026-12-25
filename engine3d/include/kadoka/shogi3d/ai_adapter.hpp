@@ -78,20 +78,24 @@ inline constexpr std::uint64_t kAiSandboxDefaultCpuSeconds = 10;
 inline constexpr std::uint64_t kAiSandboxDefaultAddressSpaceBytes = 1024ULL * 1024ULL * 1024ULL;
 // 子プロセスへ渡す既定の PATH の値です。環境変数はこの PATH だけになります。
 inline constexpr char kAiSandboxDefaultPath[] = "/usr/bin:/bin";
+// 子プロセスのネットワークを既定で禁止するかの既定値です。true なら exec の前に unshare(CLONE_NEWNET) を呼びます。
+inline constexpr bool kAiSandboxDefaultDenyNetwork = true;
 
 // {
-//   "責務": {"AiSandboxLimits": "外部 AI の子プロセスに課す上限と環境変数を表す"},
+//   "責務": {"AiSandboxLimits": "外部 AI の子プロセスに課す上限・ネットワーク禁止・環境変数を表す"},
 //   "フィールド": {
 //     "cpu_seconds": "CPU 時間の上限（秒）。exec の前に RLIMIT_CPU として設定する。0 は不可",
 //     "address_space_bytes": "アドレス空間の上限（バイト）。exec の前に RLIMIT_AS として設定する。0 は不可",
-//     "path": "子プロセスの環境変数 PATH の値。親の環境は引き継がない"
+//     "path": "子プロセスの環境変数 PATH の値。親の環境は引き継がない",
+//     "deny_network": "true なら exec の前に unshare(CLONE_NEWNET) で子のネットワークを禁止する。false なら呼ばない。失敗時は起動失敗として親へ返す"
 //   },
-//   "補足": {"既定値": "CPU 10 秒、アドレス空間 1GiB、PATH は /usr/bin:/bin", "未実装": "ネットワークの禁止は含まない（Issue #22 の残り）"}
+//   "補足": {"既定値": "CPU 10 秒、アドレス空間 1GiB、PATH は /usr/bin:/bin、ネットワークは禁止（deny_network = true）"}
 // }
 struct AiSandboxLimits {
     std::uint64_t cpu_seconds{kAiSandboxDefaultCpuSeconds};                 // CPU 時間の上限（秒）
     std::uint64_t address_space_bytes{kAiSandboxDefaultAddressSpaceBytes};  // アドレス空間の上限（バイト）
     std::string path{kAiSandboxDefaultPath};                                 // 子の環境変数 PATH
+    bool deny_network{kAiSandboxDefaultDenyNetwork};                         // 子のネットワークを禁止するか
 };
 
 // {
@@ -103,7 +107,7 @@ struct AiSandboxLimits {
 //     "max_output_bytes": "標準出力の上限（バイト）。超えたら kill して拒否する",
 //     "sandbox": "CPU 時間・アドレス空間の上限と、子の環境変数 PATH。既定値を持つ"
 //   },
-//   "補足": {"環境": "環境変数は sandbox.path による PATH だけを固定値で渡す", "未実装": "ネットワークの制限は含まない（設計の未確定事項）"}
+//   "補足": {"環境": "環境変数は sandbox.path による PATH だけを固定値で渡す", "ネットワーク": "sandbox.deny_network が true なら子のネットワークを禁止する"}
 // }
 struct AiProcessSpec {
     std::string program;                // 実行ファイルの絶対パス
