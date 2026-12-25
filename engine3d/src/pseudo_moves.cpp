@@ -199,4 +199,40 @@ std::vector<Move3D> generate_pseudo_legal_moves(const Position3D& pos) {
     return moves;
 }
 
+// {
+//   "責務": {"is_targeted_by_pieces": "指定手番の盤上の駒のいずれかが、指定マスを移動先として持つかを判定する（打ちは含めない）"},
+//   "処理": [
+//     "盤の添字の小さい順に走査し、by 側の盤上の駒を見つけたら piece_destinations で移動先候補を求める",
+//     "候補に sq があれば true を返す",
+//     "全駒を調べても無ければ false を返す"
+//   ],
+//   "引数": {
+//     "pos": "盤面を持つ局面（変更しない。手番には依存しない）",
+//     "sq": "攻撃されているかを調べるマス",
+//     "by": "攻撃する側の手番"
+//   },
+//   "戻り値": {"targeted": "by の盤上の駒の移動先に sq があれば true"},
+//   "副作用": "なし",
+//   "補足": {"再利用": "移動先候補は generate_pseudo_legal_moves と同じ piece_destinations を使うため、利きの定義は一致する"}
+// }
+bool is_targeted_by_pieces(const Position3D& pos, Square3D sq, Color by) {
+    const Board3D& board = pos.board();
+
+    for (std::size_t i = 0; i < kSquareCount; ++i) {
+        const Piece& piece = board[i];
+        // 攻撃側の盤上の駒だけを調べる。
+        if (piece.empty() || piece.color != by) {
+            continue;
+        }
+        const Square3D from = square_from_index(static_cast<std::uint16_t>(i));
+        const auto destinations = piece_destinations(board, by, piece.type, from);
+        for (const Square3D to : destinations) {
+            if (to == sq) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 }  // namespace kadoka::shogi3d

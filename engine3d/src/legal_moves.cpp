@@ -51,7 +51,7 @@ bool is_square_attacked(const Position3D& pos, Square3D sq, Color by) {
 //   "処理": [
 //     "find_king で color の王の座標を求める",
 //     "王が無ければ false を返す",
-//     "王があれば is_square_attacked で、王のマスが相手側 opposite(color) の利きに入るかを返す"
+//     "王があれば is_targeted_by_pieces で、王のマスが相手側 opposite(color) の盤上の駒の移動先に入るかを返す（相手の擬似合法手は全生成しない）"
 //   ],
 //   "引数": {
 //     "pos": "判定対象の局面（変更しない）",
@@ -67,7 +67,8 @@ bool in_check(const Position3D& pos, Color color) {
     if (!king) {
         return false;
     }
-    return is_square_attacked(pos, *king, opposite(color));
+    // 相手の擬似合法手を全生成せず、相手の盤上の駒の移動先に王のマスがあるかだけを調べる。
+    return is_targeted_by_pieces(pos, *king, opposite(color));
 }
 
 namespace {
