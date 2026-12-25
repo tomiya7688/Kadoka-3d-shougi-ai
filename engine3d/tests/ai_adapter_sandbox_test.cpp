@@ -15,6 +15,7 @@ using kadoka::shogi3d::AiSandboxLimits;
 using kadoka::shogi3d::build_child_environment;
 using kadoka::shogi3d::kAiSandboxDefaultAddressSpaceBytes;
 using kadoka::shogi3d::kAiSandboxDefaultCpuSeconds;
+using kadoka::shogi3d::kAiSandboxDefaultDenyNetwork;
 using kadoka::shogi3d::kAiSandboxDefaultPath;
 using kadoka::shogi3d::validate_sandbox_limits;
 
@@ -113,12 +114,42 @@ void check_validate_sandbox_limits() {
     CHECK(validate_sandbox_limits(AiSandboxLimits{}, nullptr));
 }
 
+// {
+//   "責務": {"check_network_flag": "ネットワーク禁止フラグの既定値と、外した時の設定を検査する"},
+//   "処理": [
+//     "既定の上限では deny_network が true で、既定定数とも一致することを確かめる",
+//     "deny_network を false にしても、他の上限と環境変数と検査の結果が変わらないことを確かめる"
+//   ],
+//   "引数": {"なし": "引数はない"},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "補足": "unshare は実際には呼ばない（プロセスを使わない検査のため）"
+// }
+void check_network_flag() {
+    const AiSandboxLimits defaults{};
+    CHECK(kAiSandboxDefaultDenyNetwork == true);
+    CHECK(defaults.deny_network == true);
+    CHECK(defaults.deny_network == kAiSandboxDefaultDenyNetwork);
+    const AiProcessSpec spec{};
+    CHECK(spec.sandbox.deny_network == true);
+
+    AiSandboxLimits allow{};
+    allow.deny_network = false;
+    CHECK(allow.deny_network == false);
+    CHECK(allow.cpu_seconds == kAiSandboxDefaultCpuSeconds);
+    CHECK(allow.address_space_bytes == kAiSandboxDefaultAddressSpaceBytes);
+    std::string error = "前の値";
+    CHECK(validate_sandbox_limits(allow, &error));
+    CHECK(error.empty());
+    CHECK(build_child_environment(allow).size() == 1);
+}
+
 } // namespace
 
 int main() {
     check_default_limits();
     check_child_environment();
     check_validate_sandbox_limits();
+    check_network_flag();
 
     if (g_failures != 0) {
         std::fprintf(stderr, "ai_adapter_sandbox_test: %d 件失敗\n", g_failures);
