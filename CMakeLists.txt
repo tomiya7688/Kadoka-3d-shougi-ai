@@ -26,3 +26,10 @@ foreach(test_source IN LISTS SHOGI3D_TEST_SOURCES)
     target_link_libraries(${test_name} PRIVATE kadoka_shogi3d)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
+
+# 深さ 2 の perft は Release の時だけビルドします。実行時間が長いため ctest には登録せず、CI の Release ジョブが直接実行します。
+# ファイル名は *_test.cpp にしないため、上の glob には拾われません。
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    add_executable(perft_depth2_release ${CMAKE_CURRENT_SOURCE_DIR}/engine3d/tests/perft_depth2_release.cpp)
+    target_link_libraries(perft_depth2_release PRIVATE kadoka_shogi3d)
+endif()
