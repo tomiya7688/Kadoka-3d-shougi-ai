@@ -3,6 +3,7 @@
 
 #include "kadoka/shogi3d/legal_moves.hpp"
 
+#include <optional>
 #include <vector>
 
 #include "kadoka/shogi3d/apply_move.hpp"
@@ -74,10 +75,82 @@ bool in_check(const Position3D& pos, Color color) {
 namespace {
 
 // {
+//   "責務": {"is_simple_board_move": "盤上の手が、成りや駒種指定を含まず、玉を動かさない単純な移動かを判定する"},
+//   "処理": [
+//     "打ち・成り・駒種指定付きの手なら false を返す",
+//     "移動元と移動先が盤内で、移動元に手番側の玉以外の駒があることを確認する",
+//     "移動先が空か、相手側の玉以外の駒であることを確認する（apply_move が受理する条件と同じ）",
+//     "全て満たせば true を返す"
+//   ],
+//   "引数": {
+//     "pos": "手番と盤面を持つ局面（変更しない）",
+//     "move": "判定する擬似合法手",
+//     "side": "手番側の色"
+//   },
+//   "戻り値": {"simple": "局面を適用せずに合法性を判定してよい手なら true"},
+//   "副作用": "なし",
+//   "補足": {"安全側": "条件を満たさない手は false とし、従来どおり apply_move で判定する"}
+// }
+bool is_simple_board_move(const Position3D& pos, const Move3D& move, Color side) {
+    if (move.is_drop() || move.promote || move.drop_piece != PieceType::None) {
+        return false;
+    }
+    const Square3D from = *move.from;
+    if (!from.valid() || !move.to.valid()) {
+        return false;
+    }
+    const auto mover = pos.piece_at(from);
+    if (!mover || mover->empty() || mover->color != side || mover->type == PieceType::King) {
+        return false;
+    }
+    const auto target = pos.piece_at(move.to);
+    if (!target) {
+        return false;
+    }
+    if (!target->empty() && (target->color == side || target->type == PieceType::King)) {
+        return false;
+    }
+    return true;
+}
+
+// {
+//   "責務": {"is_pinned_from": "手番側の玉が、指定マスの駒を取り除くと相手の利きに入るか（ピンされているか）を判定する"},
+//   "処理": [
+//     "from の駒を退避し、from マスを空にする（盤の書き換えに失敗したら安全側として true を返す）",
+//     "is_targeted_by_pieces で、玉のマスが相手側 by の盤上の駒の移動先に入るかを求める",
+//     "from マスへ退避した駒を戻す",
+//     "玉が攻撃されていれば true を返す"
+//   ],
+//   "引数": {
+//     "scratch": "判定用の局面。一時的に from を空にするが、返す時点では元に戻っている",
+//     "from": "判定する駒の移動元マス（手番側の玉以外の駒があること）",
+//     "king": "手番側の玉の座標",
+//     "by": "相手側の手番"
+//   },
+//   "戻り値": {"pinned": "駒を取り除くと玉が攻撃される（ピンされている）なら true"},
+//   "副作用": "scratch の from マスを一時的に変更するが、必ず元に戻す",
+//   "補足": {
+//     "単調性": "from を空にすると相手の利きは減らず増えるだけなので、現在王手されている局面では必ず true になる",
+//     "用途": "移動後の局面を作らずに、移動後も玉が攻撃されないことを判定するために使う"
+//   }
+// }
+bool is_pinned_from(Position3D& scratch, Square3D from, Square3D king, Color by) {
+    const auto original = scratch.piece_at(from);
+    if (!original || !scratch.set_piece(from, Piece{})) {
+        return true;
+    }
+    const bool pinned = is_targeted_by_pieces(scratch, king, by);
+    // from は範囲内と確認済みなので、元の駒を戻す。
+    scratch.set_piece(from, *original);
+    return pinned;
+}
+
+// {
 //   "責務": {"generate_legal_moves_impl": "手番側の合法手を列挙する内部関数。打ち歩詰めを除外するかを選べる"},
 //   "処理": [
 //     "generate_pseudo_legal_moves で擬似合法手を生成する",
-//     "各手を apply_move で適用する。適用できない手（王の捕獲を含む）は除く",
+//     "玉があり王手されていない局面では、玉以外の駒の単純な盤上の手を is_pinned_from で判定し、ピンされていなければ局面を適用せず合法とする",
+//     "それ以外の手は apply_move で適用する。適用できない手（王の捕獲を含む）は除く",
 //     "適用後の局面で、元の手番側の王が in_check なら除く",
 //     "exclude_pawn_drop_mate が真で、歩の打ちが相手を打ち歩詰めにする手なら除く",
 //     "残った手を生成順で返す"
@@ -90,16 +163,36 @@ namespace {
 //   "副作用": "なし",
 //   "補足": {
 //     "再帰の制限": "exclude_pawn_drop_mate が偽のとき打ち歩詰め判定を行わないため、判定は1段で止まる",
-//     "打ち歩詰め": "暫定（Issue #4〜#10で確定）。相手が王手されていて相手の合法手が無い歩の打ちを違法とする"
+//     "打ち歩詰め": "暫定（Issue #4〜#10で確定）。相手が王手されていて相手の合法手が無い歩の打ちを違法とする",
+//     "高速判定": "同じ移動元の判定結果を1手前の分で再利用する。結果は apply_move による判定と一致する"
 //   }
 // }
 std::vector<Move3D> generate_legal_moves_impl(const Position3D& pos, bool exclude_pawn_drop_mate) {
     const Color side = pos.side_to_move();
     const std::vector<Move3D> pseudo = generate_pseudo_legal_moves(pos);
 
+    // 玉があり王手されていない時だけ、玉以外の駒の手を適用せずに判定する。
+    const auto king = pos.find_king(side);
+    const bool fast_ok = king.has_value() && !in_check(pos, side);
+    Position3D scratch = pos;
+    std::optional<Square3D> cached_from;
+    bool cached_pinned = false;
+
     std::vector<Move3D> result;
     result.reserve(pseudo.size());
     for (const Move3D& move : pseudo) {
+        // 玉以外の駒がピンされていないと判定できる手は、局面を適用せず合法とする。
+        if (fast_ok && is_simple_board_move(pos, move, side)) {
+            const Square3D from = *move.from;
+            if (!cached_from || !(*cached_from == from)) {
+                cached_from = from;
+                cached_pinned = is_pinned_from(scratch, from, *king, opposite(side));
+            }
+            if (!cached_pinned) {
+                result.push_back(move);
+                continue;
+            }
+        }
         // 適用できない手（王の捕獲など）は除外する。
         const auto next = apply_move(pos, move);
         if (!next) {
