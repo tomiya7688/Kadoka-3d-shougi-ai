@@ -32,4 +32,9 @@ endforeach()
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     add_executable(perft_depth2_release ${CMAKE_CURRENT_SOURCE_DIR}/engine3d/tests/perft_depth2_release.cpp)
     target_link_libraries(perft_depth2_release PRIVATE kadoka_shogi3d)
+
+    # 学習 Pipeline の最小版（自己対局 → リーグ → 要約）も Release の時だけビルドします。
+    # 実行は手動（taskset -c 0 pipeline <局数> <seed> <手数上限> <出力先>）で行い、ctest には登録しません。
+    add_executable(pipeline ${CMAKE_CURRENT_SOURCE_DIR}/engine3d/tools/pipeline_main.cpp)
+    target_link_libraries(pipeline PRIVATE kadoka_shogi3d)
 endif()

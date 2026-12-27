@@ -135,3 +135,4 @@
 - 実測値: `taskset -c 0` で Release ビルドの `generate_selfplay`（seed 1、max plies 40、200局）を実行しました。生成の経過は 124.0 秒で、総手数は 8000 手です（全局が手数上限で終了）。計測はファイル書き出しを除きます。
 - 実測値: 1 手あたり約 15.5 ms、1 局あたり約 0.62 秒です。JSONL は約 159 MB（1 局あたり約 0.79 MB）です。
 - 推定値: 設計書には #24 の規模見積もりの数値が無いため、上の実測と比べる基準は未確定です。学習時間は、この生成の実測からは推定できません（学習は未実行です）。
+- 最小 Pipeline の実行（Release、1コア）: `cmake --build rel --target pipeline` の後に `taskset -c 0 ./rel/pipeline <局数> <seed> <手数上限> <出力先ディレクトリ>` を実行します（出力は selfplay.jsonl・league_games.jsonl・summary.json）。
