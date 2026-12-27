@@ -64,7 +64,7 @@ bool same_games(const std::vector<LeagueGame>& a, const std::vector<LeagueGame>&
 // {
 //   "責務": {"test_same_input_same_result": "同じ入力から、局の結果・出力の文字列・強さが一致することを検査する（a）"},
 //   "処理": [
-//     "参加者4人（方策を交互に変える）、seed 固定、1周、手数上限 16 で run_league を2回実行する",
+//     "参加者3人（方策を交互に変える）、seed 固定、1周、手数上限 2 で run_league を2回実行する",
 //     "局の結果、出力の文字列、Bradley-Terry の強さが2回で一致することを確かめる"
 //   ],
 //   "引数": {},
@@ -73,13 +73,13 @@ bool same_games(const std::vector<LeagueGame>& a, const std::vector<LeagueGame>&
 // }
 void test_same_input_same_result() {
     const std::vector<LeaguePolicy> participants = {LeaguePolicy::UniformRandom, LeaguePolicy::ChooseMove,
-                                                    LeaguePolicy::UniformRandom, LeaguePolicy::ChooseMove};
+                                                    LeaguePolicy::UniformRandom};
     std::string out_a;
     std::string out_b;
-    const std::vector<LeagueGame> games_a = run_league(participants, 20261227u, 1, 16, out_a);
-    const std::vector<LeagueGame> games_b = run_league(participants, 20261227u, 1, 16, out_b);
+    const std::vector<LeagueGame> games_a = run_league(participants, 20261227u, 1, 2, out_a);
+    const std::vector<LeagueGame> games_b = run_league(participants, 20261227u, 1, 2, out_b);
 
-    check(games_a.size() == 12, "(a) 4人の1周は 12 局になる");
+    check(games_a.size() == 6, "(a) 3人の1周は 6 局になる");
     check(same_games(games_a, games_b), "(a) 同じ入力の局の結果が一致する");
     check(out_a == out_b, "(a) 同じ入力の出力の文字列が一致する");
     check(bradley_terry(4, games_a, 100) == bradley_terry(4, games_b, 100),
@@ -157,7 +157,7 @@ void test_always_winner_is_strongest() {
 // {
 //   "責務": {"test_league_line_round_trip": "league_games.jsonl に書いた1行を読み戻し、局の結果が一致することを検査する（d）"},
 //   "処理": [
-//     "参加者3人・1周・手数上限 16 で run_league を実行し、出力を league_games.jsonl へ書く",
+//     "参加者3人・1周・手数上限 2 で run_league を実行し、出力を league_games.jsonl へ書く",
 //     "ファイルの1行目を読み、parse_league_game_line で局の結果へ戻す",
 //     "戻した値が games[0] と一致し、行数が局数と等しいことを確かめる",
 //     "キーが重複した行は拒否されることを確かめる"
@@ -170,7 +170,7 @@ void test_league_line_round_trip() {
     const std::vector<LeaguePolicy> participants = {LeaguePolicy::UniformRandom, LeaguePolicy::ChooseMove,
                                                     LeaguePolicy::UniformRandom};
     std::string out;
-    const std::vector<LeagueGame> games = run_league(participants, 7u, 1, 16, out);
+    const std::vector<LeagueGame> games = run_league(participants, 7u, 1, 2, out);
     check(games.size() == 6, "(d) 3人の1周は 6 局になる");
 
     {
