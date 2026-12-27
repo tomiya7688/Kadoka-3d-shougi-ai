@@ -38,3 +38,8 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
     add_executable(pipeline ${CMAKE_CURRENT_SOURCE_DIR}/engine3d/tools/pipeline_main.cpp)
     target_link_libraries(pipeline PRIVATE kadoka_shogi3d)
 endif()
+
+# 1行1コマンドの対話型 CLI（doc/roadmap/CLI_3D.md）は、Release と Debug の両方でビルドします。
+# 実行は手動（cli_main）で行い、ctest には登録しません。
+add_executable(cli_main ${CMAKE_CURRENT_SOURCE_DIR}/engine3d/tools/cli_main.cpp)
+target_link_libraries(cli_main PRIVATE kadoka_shogi3d)
