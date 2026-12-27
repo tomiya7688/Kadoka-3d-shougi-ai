@@ -124,6 +124,26 @@ void print_moves(const Position3D& pos, std::ostream& out) {
 }
 
 // {
+//   "責務": {"print_help": "使えるコマンドを1行に1つずつ出力へ書く"},
+//   "処理": [
+//     "show・moves・move・resign・save・quit・help の順に、書式と説明を1行ずつ書く"
+//   ],
+//   "引数": {"out": "書き出す出力ストリーム"},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "out へ書き出す",
+//   "補足": "局面に依存せず、常に同じ出力になる"
+// }
+void print_help(std::ostream& out) {
+    out << "show: 現在の局面を表示します\n";
+    out << "moves: 手番側の合法手を一覧にします\n";
+    out << "move <着手>: 着手を適用します\n";
+    out << "resign: 手番側が投了し、対局を終えます\n";
+    out << "save <パス>: 現在の局面を新しいファイルへ保存します\n";
+    out << "quit: 対局を記録せず終了します\n";
+    out << "help: このコマンド一覧を表示します\n";
+}
+
+// {
 //   "責務": {"play_move": "着手記法の文字列を読み、合法手なら局面へ適用する"},
 //   "処理": [
 //     "parse_move で記法を読み、失敗なら理由をエラー行にして終了する",
@@ -207,15 +227,15 @@ bool save_position(const Position3D& pos, const std::string& path, std::ostream&
 //   "処理": [
 //     "先手番の初期局面を作り、それを現在の局面として保持する",
 //     "入力を1行ずつ読み、前後の空白を取り除く。空行は無視する",
-//     "先頭の語でコマンドを判定し、show・moves・move・resign・save のいずれかを実行する",
+//     "先頭の語でコマンドを判定し、show・moves・move・resign・save・quit・help のいずれかを実行する",
 //     "未知のコマンドや引数の誤りは、エラー行を出力へ書いて読み続ける",
-//     "resign を読んだら投了を記録して終了し、入力の終わりでも終了する"
+//     "resign を読んだら投了を記録して終了し、quit を読んだら対局を記録せず終了し、入力の終わりでも終了する"
 //   ],
 //   "引数": {
 //     "in": "コマンドを読む入力ストリーム（1行1コマンド）",
 //     "out": "局面・合法手・結果・エラーを書く出力ストリーム"
 //   },
-//   "戻り値": {"exit_code": "正常終了（resign または入力の終わり）なら 0"},
+//   "戻り値": {"exit_code": "正常終了（resign・quit または入力の終わり）なら 0"},
 //   "副作用": "out へ書き出す。save コマンドはファイルを作成する",
 //   "エラー": "コマンドの失敗は例外を投げず、「エラー: 」で始まる行を out へ書く",
 //   "補足": {
@@ -263,6 +283,19 @@ int run_cli(std::istream& in, std::ostream& out) {
             out << "投了: " << color_name(pos.side_to_move()) << "の投了です。"
                 << color_name(opposite(pos.side_to_move())) << "の勝ちです\n";
             return 0;
+        } else if (command == "quit") {
+            if (argc != 0) {
+                out << "エラー: quit は引数を取りません\n";
+                continue;
+            }
+            // 対局は記録せず、その場で終了します。
+            return 0;
+        } else if (command == "help") {
+            if (argc != 0) {
+                out << "エラー: help は引数を取りません\n";
+                continue;
+            }
+            print_help(out);
         } else if (command == "save") {
             if (argc != 1) {
                 out << "エラー: save には保存先のパスを1つ指定してください\n";

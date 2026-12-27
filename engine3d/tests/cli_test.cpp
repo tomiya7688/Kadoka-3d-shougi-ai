@@ -94,7 +94,9 @@ std::string first_legal_move(const std::string& moves_output) {
 //     "(b) 初期局面の moves の行数が 424 であることを検査する",
 //     "(c) 不正な move の後の show が、move 前の show と同じであることを検査する",
 //     "(d) 合法手1手を指した後に手番が変わり、moves の出力が変わることを検査する",
-//     "(e) resign の終了コードが 0、未知のコマンドが失敗行を出すことを検査する"
+//     "(e) resign の終了コードが 0、未知のコマンドが失敗行を出すことを検査する",
+//     "(f) quit の終了コードが 0 であることを検査する",
+//     "(g) help が 7 つのコマンド名をすべて含むことを検査する"
 //   ],
 //   "引数": {"なし": "引数は使わない"},
 //   "戻り値": {"exit_code": "失敗が無ければ 0、あれば 1"},
@@ -161,6 +163,19 @@ int main() {
     CHECK(code == 0);
     CHECK(unknown_out.rfind("エラー: ", 0) == 0);
     CHECK(unknown_out.find("手番: 先手") != std::string::npos);
+
+    // (f) quit は終了コード 0 で終わり、以降の入力を読みません。
+    const std::string quit_out = run("quit\nshow\n", &code);
+    CHECK(code == 0);
+    CHECK(quit_out.find("手番:") == std::string::npos);
+
+    // (g) help は利用できる7つのコマンド名をすべて含みます。
+    const std::string help_out = run("help\n", &code);
+    CHECK(code == 0);
+    const char* const kCommands[] = {"show", "moves", "move", "resign", "save", "quit", "help"};
+    for (const char* name : kCommands) {
+        CHECK(help_out.find(name) != std::string::npos);
+    }
 
     if (g_failures == 0) {
         std::printf("cli_test: 全件合格\n");
