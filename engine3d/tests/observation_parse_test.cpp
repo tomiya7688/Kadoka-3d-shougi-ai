@@ -21,7 +21,8 @@ int g_failures = 0;
 
 // 正しい観測JSONの最小例です。拒否の検査は、この例を1か所だけ壊して作ります。
 const std::string kValidJson =
-    R"({"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},)"
+    R"({"schema":"kadoka.3d.player_observation","version":1,"side_to_move":"black","ply":0,)"
+    R"("hands":{"black":{},"white":{}},)"
     R"("pieces":[{"x":1,"y":1,"z":1,"piece":"pawn","color":"black"}]})";
 
 // {
@@ -171,22 +172,62 @@ void test_rejects_invalid() {
 
   // 座標範囲外: x が 10（有効範囲は 1..9）。
   expect_rejected(
-      R"({"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},)"
+      R"({"schema":"kadoka.3d.player_observation","version":1,"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},)"
       R"("pieces":[{"x":10,"y":1,"z":1,"piece":"pawn","color":"black"}]})",
       "座標の範囲外");
 
   // 未知の駒: unicorn は駒名の対応表に無い。
   expect_rejected(
-      R"({"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},)"
+      R"({"schema":"kadoka.3d.player_observation","version":1,"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},)"
       R"("pieces":[{"x":1,"y":1,"z":1,"piece":"unicorn","color":"black"}]})",
       "未知の駒");
 
   // 同じ座標の重複: (1,1,1) に駒が2つ。
   expect_rejected(
-      R"({"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},)"
+      R"({"schema":"kadoka.3d.player_observation","version":1,"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},)"
       R"("pieces":[{"x":1,"y":1,"z":1,"piece":"pawn","color":"black"},)"
       R"({"x":1,"y":1,"z":1,"piece":"lance","color":"white"}]})",
       "同じ座標に駒が重複");
+}
+
+// {
+//   "責務": {"test_rejects_schema": "schema と version が違う観測JSONを拒否し、理由を返すことを検査する"},
+//   "処理": [
+//     "正しい最小例の schema を別の値に変えたものを拒否させる",
+//     "version を 2 に変えたものを拒否させる",
+//     "schema を欠くものを拒否させる"
+//   ],
+//   "副作用": "g_failures を変更する場合がある"
+// }
+void test_rejects_schema() {
+  // 違う schema: 別の観測の名前。
+  expect_rejected(
+      R"({"schema":"kadoka.player_observation","version":1,"side_to_move":"black","ply":0,)"
+      R"("hands":{"black":{},"white":{}},)"
+      R"("pieces":[{"x":1,"y":1,"z":1,"piece":"pawn","color":"black"}]})",
+      "違う schema");
+
+  // 違う version: 現行は 1 のみ受け付ける。
+  expect_rejected(
+      R"({"schema":"kadoka.3d.player_observation","version":2,"side_to_move":"black","ply":0,)"
+      R"("hands":{"black":{},"white":{}},)"
+      R"("pieces":[{"x":1,"y":1,"z":1,"piece":"pawn","color":"black"}]})",
+      "違う version");
+
+  // schema の欠落: 必須キーが無いので拒否される。
+  expect_rejected(
+      R"({"version":1,"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},)"
+      R"("pieces":[{"x":1,"y":1,"z":1,"piece":"pawn","color":"black"}]})",
+      "schema の欠落");
+
+  // 違う schema の理由には schema の語が入る。
+  std::string err;
+  expect(!kadoka::shogi3d::parse_observation_json(
+              R"({"schema":"x","version":1,"side_to_move":"black","ply":0,"hands":{"black":{},"white":{}},"pieces":[]})",
+              &err)
+              .has_value(),
+         "違う schema は拒否される（理由の検査用）");
+  expect(err.find("schema") != std::string::npos, "違う schema の理由に schema の語が入る");
 }
 
 } // namespace
@@ -195,6 +236,7 @@ int main() {
   test_roundtrip_initial();
   test_roundtrip_with_hand();
   test_rejects_invalid();
+  test_rejects_schema();
 
   if (g_failures != 0) {
     std::cerr << "失敗件数: " << g_failures << "\n";

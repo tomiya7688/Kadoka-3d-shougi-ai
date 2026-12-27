@@ -6,12 +6,24 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "kadoka/shogi3d/position.hpp"
 #include "kadoka/shogi3d/types.hpp"
 
 namespace kadoka::shogi3d {
+
+// {
+//   "責務": {"kObservationSchema": "観測JSONの schema 名を表す（Issue #11 の採用案）"},
+//   "補足": {"版": "観測の形を変えるときは kObservationVersion を上げる"}
+// }
+inline constexpr std::string_view kObservationSchema = "kadoka.3d.player_observation";
+
+// {
+//   "責務": {"kObservationVersion": "観測JSONの version（現行は1）を表す"}
+// }
+inline constexpr int kObservationVersion = 1;
 
 // {
 //   "責務": {"ObservedPiece": "観測に含まれる盤上の1駒（座標・駒種・手番）を表す"},
@@ -82,7 +94,8 @@ PlayerObservation make_observation(const Position3D& pos);
 //   "責務": {"to_json": "PlayerObservation を観測の JSON 文字列へ変換する"},
 //   "処理": [
 //     "キーの順序を固定した1行のJSON文字列を組み立てる",
-//     "キーは side_to_move, ply, hands, pieces の順に書く",
+//     "キーは schema, version, side_to_move, ply, hands, pieces の順に書く",
+//     "schema は kObservationSchema、version は kObservationVersion の値にする",
 //     "hands は {\"black\":{...},\"white\":{...}} の形で、枚数が1以上の駒だけを書く",
 //     "pieces は {\"x\",\"y\",\"z\",\"piece\",\"color\"} の配列で、既存の局面JSONと同じキー名を使う",
 //     "駒名と手番の文字列は局面JSON（position_json）と同じ表記にする"

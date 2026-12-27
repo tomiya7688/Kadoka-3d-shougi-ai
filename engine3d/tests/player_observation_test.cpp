@@ -208,12 +208,35 @@ void test_json_fields() {
   expect(count == 372, "JSON の駒の要素数は372");
 }
 
+// {
+//   "責務": {"test_schema_fields": "観測のJSONが schema と version を先頭に持つことを検査する"},
+//   "処理": [
+//     "初期配置の観測を JSON にする",
+//     "schema が kadoka.3d.player_observation で、version が 1 であることを確かめる",
+//     "先頭が schema と version の順であり、既存の side_to_move が続くことを確かめる"
+//   ],
+//   "副作用": "g_failures を変更する場合がある"
+// }
+void test_schema_fields() {
+  const kadoka::shogi3d::Position3D pos = kadoka::shogi3d::make_initial_position();
+  const std::string json =
+      kadoka::shogi3d::to_json(kadoka::shogi3d::make_observation(pos));
+
+  expect(json.find("\"schema\":\"kadoka.3d.player_observation\"") != std::string::npos,
+         "JSON に schema が kadoka.3d.player_observation として入る");
+  expect(json.find("\"version\":1") != std::string::npos, "JSON に version が1として入る");
+  expect(json.rfind("{\"schema\":\"kadoka.3d.player_observation\",\"version\":1,"
+                    "\"side_to_move\":\"black\"", 0) == 0,
+         "schema と version は先頭に並び、既存の side_to_move が続く");
+}
+
 } // namespace
 
 int main() {
   test_initial();
   test_hand_added();
   test_json_fields();
+  test_schema_fields();
 
   if (g_failures != 0) {
     std::cerr << "失敗件数: " << g_failures << "\n";

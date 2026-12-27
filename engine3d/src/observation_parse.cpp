@@ -842,9 +842,43 @@ bool build_pieces(const JsonValue& arr, std::vector<ObservedPiece>& out, std::st
 }
 
 // {
+//   "責務": {"check_schema": "観測JSONの schema と version が既知の値であることを検査する"},
+//   "処理": [
+//     "schema が文字列で kObservationSchema と一致することを確かめる",
+//     "version が整数で kObservationVersion と一致することを確かめる"
+//   ],
+//   "引数": {
+//     "root": "最上位の JSON 値（キーの存在は呼び出し元で検査済み）",
+//     "err": "理由の出力先"
+//   },
+//   "戻り値": {"ok": "schema と version が既知の値なら true"},
+//   "副作用": "err を変更する場合がある"
+// }
+bool check_schema(const JsonValue& root, std::string& err) {
+  const JsonValue& schema = *find_member(root, "schema");
+  if (schema.kind != JsonKind::String || std::string_view(schema.text) != kObservationSchema) {
+    err = "schema は \"" + std::string(kObservationSchema) + "\" である必要があります";
+    return false;
+  }
+  // 版の値は整数として読んでから1と比べる。整数でない値は get_integer が理由を返す。
+  int version = 0;
+  if (!get_integer(*find_member(root, "version"), "version", 0,
+                   std::numeric_limits<int>::max(), version, err)) {
+    return false;
+  }
+  if (version != kObservationVersion) {
+    err = "version は " + std::to_string(kObservationVersion) + " である必要があります（読んだ値: " +
+          std::to_string(version) + "）";
+    return false;
+  }
+  return true;
+}
+
+// {
 //   "責務": {"build_observation": "検証前の JSON 値の木から PlayerObservation を組み立てる"},
 //   "処理": [
-//     "最上位のキーを side_to_move, ply, hands, pieces に限って検査する",
+//     "最上位のキーを schema, version, side_to_move, ply, hands, pieces に限って検査する",
+//     "schema と version が既知の値であることを検査する",
 //     "手番・手数を読む",
 //     "hands は black と white だけを持つことを検査し、持ち駒を読む",
 //     "pieces を読む"
@@ -858,8 +892,11 @@ bool build_pieces(const JsonValue& arr, std::vector<ObservedPiece>& out, std::st
 //   "副作用": "obs と err を変更する場合がある"
 // }
 bool build_observation(const JsonValue& root, PlayerObservation& obs, std::string& err) {
-  const std::vector<std::string_view> root_keys{"side_to_move", "ply", "hands", "pieces"};
+  const std::vector<std::string_view> root_keys{"schema", "version", "side_to_move", "ply", "hands", "pieces"};
   if (!check_object_keys(root, "観測JSON", root_keys, root_keys, err)) {
+    return false;
+  }
+  if (!check_schema(root, err)) {
     return false;
   }
   if (!get_color(*find_member(root, "side_to_move"), "side_to_move", obs.side_to_move, err)) {

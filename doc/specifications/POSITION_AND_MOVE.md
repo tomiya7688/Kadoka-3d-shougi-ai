@@ -47,7 +47,7 @@ struct Move3D {
 - 観測の schema 名は `kadoka.3d.player_observation`、`"version": 1` とする。2D 版の `kadoka.player_observation` と同じ形にする。
 - 投了は観測に含めず、行動の schema `kadoka.3d.player_action` の `"type": "resign"` として表す。着手記法とは別の行動にする。
 - 退けた案: 投了を着手の一種として記法に入れる案（着手記法の `x,y,z-x,y,z` と衝突し、解析が複雑になるため）。
-- 実装への反映（JSON の schema 名の出力）は次のラウンドで行う。現状の実装は仮の名前を JSON に含めていない。
+- 実装への反映: 観測の JSON は先頭に `"schema": "kadoka.3d.player_observation"` と `"version": 1` を持つ（to_json が出力し、parse_observation_json が違う値を理由付きで拒否する）。投了の行動 schema は未実装。
 
 ## 暫定fixture例（説明用。確定schemaではない）
 
