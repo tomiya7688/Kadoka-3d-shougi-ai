@@ -19,6 +19,7 @@
 | 仕様 | [盤面と指し手の設計](specifications/POSITION_AND_MOVE.md) | 3座標・データ構造・シリアライズ方針 |
 | ロードマップ | [本家追随ロードマップ](roadmap/UPSTREAM_PARITY.md) | 本家 Kadoka Shougi AI の機能との対応と追随計画 |
 | ロードマップ | [3D将棋 1.0 到達基準](roadmap/RELEASE_1_0.md) | 1.0 の範囲・E2E・手動対局確認の定義（#26） |
+| ロードマップ | [配布物の署名と attestation 設計](roadmap/RELEASE_SIGNING.md) | 配布物の署名・検証の設計（鍵の準備までは未実行）（#27） |
 | ロードマップ | [3D版AIファミリー計画](roadmap/AI_FAMILY_3D.md) | 本家 AI の 3D 版への対応計画と最小 I/F（#20） |
 | ロードマップ | [9層の人間対局UI設計](roadmap/UI_3D_HUMAN.md) | 9層盤の見せ方と操作の設計（#19） |
 | 参考 | [参考資料](references/REFERENCES.md) | 一次資料、本家の設計参照、3D将棋の類例、利用時の注意 |
