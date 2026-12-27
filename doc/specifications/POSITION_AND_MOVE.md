@@ -93,3 +93,34 @@ struct Move3D {
   - 投了など他の出来事の種類、拒否の理由は未確定のため含めません。
 - **未確定**: ファイルサイズは未計測です（推定）。盤面と補助情報を同じファイルに置くか。持ち駒が 0 枚の表記。schema 名（GameAux の行には含めません）。
 - **比較して退けた案**: 729 要素の配列（案A）は、行長が固定で学習には便利ですが、人が読みにくく、既存 draft と合わなくなるため採りません。
+
+## 3D版のモデルメタデータ・配布識別（Issue #23 採用案）
+
+- 状態: 採用（設計）。実装と検証器は未着手です。
+- 要約: 3D 版のモデルは、3D 版専用の schema `kadoka.3d.model_metadata`（`"version": 1`）で記述します。2D 版の共有 schema は変えません。
+
+### 採用理由と退けた案
+
+- 採用（案B）: 3D 版専用の schema 名を持たせます。2D 版の検証器は、3D モデルを schema 名の違いで拒否できます。3D 版の観測（`kadoka.3d.player_observation`）と同じ方針です。
+- 退けた案（案A）: 2D の `kadoka.model_metadata` に `game: "3d"` を任意項目として足す案です。2D 側の読み手が `game` を無視すると、3D モデルを検証なしで通してしまうおそれがあるため退けました。
+
+### 必須項目
+
+| 項目 | 内容 |
+| --- | --- |
+| `schema` | `kadoka.3d.model_metadata` |
+| `version` | `1` |
+| `model_id` | `kadoka.3d.` 接頭辞で始める識別子 |
+| `model_version` | モデルの版 |
+| `rule_version` | 対象とする 3D 版ルールの版 |
+| `input_schema` | 入力の schema 名（現在は `kadoka.3d.player_observation`、version 1） |
+| `training_data_source` | 学習データの出所。未確定なら `"未確定"` |
+| `created_at` | 作成日 |
+| `model_hash` | モデルファイルの SHA-256（`sha256:` + 小文字 hex 64 桁） |
+| `license` | ライセンス。未確定なら `"未確定"` |
+
+### 配布識別
+
+- 配布の識別子は `model_id` + `model_version` + `model_hash` の組です。同名の別物を、ハッシュで区別します。
+- `training_data_source` または `license` が「未確定」のモデルは配布しません。
+- ハッシュは完全性の確認にだけ使います。署名や真正性の保証とは扱いません。
