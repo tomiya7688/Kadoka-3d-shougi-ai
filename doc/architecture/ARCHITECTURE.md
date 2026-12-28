@@ -21,7 +21,7 @@
 | tests/ | 駒の利き、局面、王手、対局、API、性能回帰 | 実装と同時に整備 |
 | doc/ | 正本仕様、設計、参考資料 | 未決事項を確定事項として扱わない |
 
-現状（2026-12-20）: 上表の engine/ はまだ作成しておらず、Coreの実装は `engine3d/` に置いています。`engine3d/src/` には、座標型（types）、局面（position）、歩香桂銀金王の移動（step_moves、lance）、飛車（rook_moves）、角行（bishop_moves）、打ち判定（drop_rules）、着手適用（apply_move）、擬似合法手（pseudo_moves）、合法手・王手・詰み（legal_moves）、ヘッドレス対局（headless_game）、局面JSON（position_json）のソースがあります。公開ヘッダは `engine3d/include/kadoka/shogi3d/` に同名で置き、テストは `engine3d/tests/` の11件をCTestで実行します。飛車は直方体方式、角行は公式JSの計算式（Oi）の移植で遮蔽を判定します。AI、USI/CLI、Runtimeは未実装です。
+現状（2026-12-20）: 上表の engine/ はまだ作成しておらず、Coreの実装は `engine3d/` に置いています。`engine3d/src/` には、座標型（types）、局面（position）、歩香桂銀金王の移動（step_moves、lance）、飛車（rook_moves）、角行（bishop_moves）、打ち判定（drop_rules）、着手適用（apply_move）、擬似合法手（pseudo_moves）、合法手・王手・詰み（legal_moves）、ヘッドレス対局（headless_game）、局面JSON（position_json）、初期配置（initial_position）、千日手（repetition）、駒割評価（evaluate）のソースがあります。公開ヘッダは `engine3d/include/kadoka/shogi3d/` に同名で置き、テストは `engine3d/tests/` の14件をCTestで実行します。飛車は直方体方式、角行は公式JSの計算式（Oi）の移植で遮蔽を判定します。AI、USI/CLIは未実装です。Runtimeは、ヘッドレス対局のみ実装しています。
 
 依存方向（概念）:
 
@@ -74,8 +74,19 @@ Evaluate / Evaluate Learning / Hyper Fast / Mine Learning / Tree AI / Kadoka Bes
 4. AI抜きでHeadless対局可能、Runtimeの不正応答耐性、時計、棋譜が揃う。
 5. AIファミリーと学習に入る。CPU単体CIで完走する最小検証を維持。
 
-**未決**: 将棋ったー版の初期局面完全列挙、成り範囲、打ち歩詰め、千日手・入玉、公式実装における王手条件など。外部サイトに書かれていない挙動は実盤面の再現試験とともにIssueで解決する。
+**未決**: 成り範囲、打ち歩詰め（暫定実装は Issue #4〜#10 で確定）、入玉（持将棋・入玉宣言は未実装）、公式実装における王手条件など。外部サイトに書かれていない挙動は実盤面の再現試験とともにIssueで解決する。
 
 ## 設計の更新ルール
 
 日本語を仕様の正本とする。API変更時は仕様・回帰テスト・互換性の説明を同じ変更に含める。現行実装と将来計画を混ぜない。親本家の更新を追う際は [追随ロードマップ](../roadmap/UPSTREAM_PARITY.md) で差分を記録する。
+
+## 外部 AI 連携の境界（Issue #22 の採用案）
+
+> 要約: 外部 AI は子プロセスとして起動し、1行1メッセージの JSON（案B）でやり取りします。着手は座標で明示し、応答は要求と同じ `id` で照合します。
+
+- **採用案（案B）**: 2D版の起動・期限待ち・kill の部分は再利用します。メッセージは JSON の1行です。
+- **着手の表現**: 座標 `[x,y,z]` で明示します。
+- **照合**: 応答の `id` が要求と一致しない行は捨てます。遅れて届いた応答の取り違えを防ぐためです。
+- **sandbox の要件**: 壁時計による期限で kill します。CPU とメモリの上限を設けます。出力と1行の長さに上限を設けます。起動パスと環境変数を固定します。ネットワークは既定で禁止します。
+- **メモリ上限の実検査**: メモリ上限は実プロセスで検査済みです（テスト名: ai_adapter_sandbox_memory_test。2GiB の確保は 1GiB 上限で失敗し、4GiB 上限では成功します）。
+- **未確定**: JSON 行の版管理。時計の仕様。OS 側の制限は、CPU 時間（setrlimit 10 秒）・アドレス空間（1GiB）・ネットワーク（unshare による禁止）を実装済みです。ネットワーク禁止は実機で効果を確認しました（禁止あり: 到達不能、禁止なし: 接続拒否。unshare 失敗時は起動しません）。メモリ上限の妥当性は、実際の AI バイナリでは未検証です（2D版には rlimit の記述が見当たりません）。
