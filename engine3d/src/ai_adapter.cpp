@@ -15,6 +15,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sched.h>
 #include <sys/resource.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -40,6 +41,24 @@ void set_error(std::string* error, const char* message) {
         *error = message;
     }
 }
+
+// 子プロセスが exec 前に失敗した段階の値です（1: setrlimit、2: unshare、3: execve）。
+constexpr int kChildStageRlimit = 1;
+constexpr int kChildStageUnshare = 2;
+constexpr int kChildStageExec = 3;
+
+// {
+//   "責務": {"ChildFailure": "子プロセスが exec 前に失敗した段階と errno を親へ伝える"},
+//   "フィールド": {
+//     "stage": "失敗した段階（kChildStageRlimit・kChildStageUnshare・kChildStageExec のいずれか）",
+//     "err": "失敗時の errno"
+//   },
+//   "補足": {"用途": "exec 失敗報告用の pipe で渡す。固定長の整数だけを持ち、子では確保をしない"}
+// }
+struct ChildFailure {
+    int stage;  // 失敗した段階
+    int err;    // 失敗時の errno
+};
 
 // {
 //   "責務": {"skip_ws": "JSON の空白（空白・タブ）を読み飛ばす"},
@@ -668,7 +687,7 @@ std::vector<std::string> build_child_environment(const AiSandboxLimits& limits) 
 //   "責務": {"run_ai_process": "外部 AI を1回起動し、要求1行を渡して応答1行を得る"},
 //   "処理": [
 //     "program が絶対パスか、sandbox の上限が有効かを確かめ、標準入出力の pipe と exec 失敗報告用の pipe を作る",
-//     "fork し、子では標準入出力を pipe へ繋ぎ、setrlimit で CPU 時間とアドレス空間を制限してから execve する（失敗は親へ報告して終了する）",
+//     "fork し、子では標準入出力を pipe へ繋ぎ、setrlimit で上限を設定し、deny_network が true なら unshare(CLONE_NEWNET) でネットワークを禁止してから execve する（失敗は段階と errno を親へ報告して終了する）",
 //     "親は要求1行を書き込んで入力を閉じ、期限まで標準出力を読む",
 //     "期限超過または上限超過なら SIGKILL で止めて回収し、結果の区分を返す",
 //     "標準出力の最初の1行を line に入れる"
@@ -677,7 +696,7 @@ std::vector<std::string> build_child_environment(const AiSandboxLimits& limits) 
 //   "戻り値": {"result": "実行結果の区分・応答行・失敗理由"},
 //   "エラー": "失敗は区分と error で返し、例外は投げない",
 //   "副作用": "子プロセスを起動して回収する。SIGPIPE の設定は呼び出しの前後で元に戻す",
-//   "補足": "環境変数は sandbox.path による PATH のみ。ネットワークの制限は未実装"
+//   "補足": "環境変数は sandbox.path による PATH のみ。ネットワークは sandbox.deny_network が true のとき unshare で禁止し、失敗は起動失敗として返す"
 // }
 AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view request_line) {
     AiProcessResult result;
@@ -754,17 +773,24 @@ AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view reque
     if (pid == 0) {
         dup2(in_pipe[0], STDIN_FILENO);
         dup2(out_pipe[1], STDOUT_FILENO);
-        // 上限を設定してから exec する。設定に失敗したら exec せず、errno を親へ知らせて終了する。
+        // 上限を設定してから、ネットワークを禁止して exec する。どこかで失敗したら exec せず、段階と errno を親へ知らせて終了する。
         if (setrlimit(RLIMIT_CPU, &cpu_limit) != 0 || setrlimit(RLIMIT_AS, &as_limit) != 0) {
-            const int saved_limit_errno = errno;
-            ssize_t ignored_limit = write(err_pipe[1], &saved_limit_errno, sizeof(saved_limit_errno));
+            const ChildFailure failure{kChildStageRlimit, errno};
+            ssize_t ignored_limit = write(err_pipe[1], &failure, sizeof(failure));
             (void)ignored_limit;
             _exit(127);
         }
+        // 既定でネットワークを禁止する。unshare に失敗したら、黙って通さず起動失敗として親へ返す。
+        if (spec.sandbox.deny_network && unshare(CLONE_NEWNET) != 0) {
+            const ChildFailure failure{kChildStageUnshare, errno};
+            ssize_t ignored_unshare = write(err_pipe[1], &failure, sizeof(failure));
+            (void)ignored_unshare;
+            _exit(127);
+        }
         execve(spec.program.c_str(), argv.data(), envp.data());
-        // exec に失敗したら errno を親へ知らせて終了する。
-        const int saved = errno;
-        ssize_t ignored = write(err_pipe[1], &saved, sizeof(saved));
+        // exec に失敗したら段階と errno を親へ知らせて終了する。
+        const ChildFailure failure{kChildStageExec, errno};
+        ssize_t ignored = write(err_pipe[1], &failure, sizeof(failure));
         (void)ignored;
         _exit(127);
     }
@@ -787,16 +813,22 @@ AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view reque
     close_if_open(in_pipe[1]);
     sigaction(SIGPIPE, &old_action, nullptr);
 
-    // exec に失敗していれば、子は errno を書いて終了している。
-    int child_errno = 0;
-    const ssize_t got_errno = read(err_pipe[0], &child_errno, sizeof(child_errno));
+    // exec 前に失敗していれば、子は段階と errno を書いて終了している。
+    ChildFailure child_failure{};
+    const ssize_t got_failure = read(err_pipe[0], &child_failure, sizeof(child_failure));
     close_if_open(err_pipe[0]);
-    if (got_errno > 0) {
+    if (got_failure > 0) {
         int status = 0;
         waitpid(pid, &status, 0);
         close_if_open(out_pipe[0]);
         result.status = AiProcessStatus::SpawnFailed;
-        result.error = std::string("exec に失敗しました: ") + std::strerror(child_errno);
+        const char* prefix = "exec に失敗しました: ";
+        if (child_failure.stage == kChildStageRlimit) {
+            prefix = "資源の上限の設定に失敗しました: ";
+        } else if (child_failure.stage == kChildStageUnshare) {
+            prefix = "ネットワークの禁止（unshare）に失敗しました: ";
+        }
+        result.error = std::string(prefix) + std::strerror(child_failure.err);
         return result;
     }
     if (!wrote) {
