@@ -17,7 +17,8 @@ namespace kadoka::shogi3d {
 //   "責務": {"parse_observation_json": "観測JSON文字列を厳格に検証して PlayerObservation を作る"},
 //   "処理": [
 //     "JSON として閉じており、末尾に余分な文字が無いことを確かめる",
-//     "最上位のキーは side_to_move, ply, hands, pieces の過不足なしとし、重複を許さない",
+//     "最上位のキーは schema, version, side_to_move, ply, hands, pieces の過不足なしとし、重複を許さない",
+//     "schema は kObservationSchema、version は kObservationVersion と一致しなければ nullopt とする",
 //     "手番は black か white、手数は0以上の整数とする",
 //     "持ち駒は black と white の過不足なしのオブジェクトで、駒名は持ち駒にできる7種に限り、枚数は1以上の整数とする",
 //     "盤上の駒は x,y,z が 1..9 の整数、piece は既知の駒名、color は手番、同じ座標の重複を許さない"

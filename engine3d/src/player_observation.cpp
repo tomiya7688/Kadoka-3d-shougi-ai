@@ -172,7 +172,8 @@ PlayerObservation make_observation(const Position3D& pos) {
 //   "責務": {"to_json": "PlayerObservation を観測の JSON 文字列へ変換する"},
 //   "処理": [
 //     "キーの順序を固定した1行のJSON文字列を組み立てる",
-//     "キーは side_to_move, ply, hands, pieces の順に書く",
+//     "キーは schema, version, side_to_move, ply, hands, pieces の順に書く",
+//     "schema は kObservationSchema、version は kObservationVersion の値にする",
 //     "hands は black・white の順に、枚数が1以上の駒だけを書く",
 //     "pieces は x,y,z,piece,color の順で、z,y,x の昇順の配列として書く"
 //   ],
@@ -182,7 +183,12 @@ PlayerObservation make_observation(const Position3D& pos) {
 // }
 std::string to_json(const PlayerObservation& obs) {
   std::string out;
-  out += "{\"side_to_move\":\"";
+  // 観測の種類と版を先頭に書き、読み戻し側が形式を判別できるようにする。
+  out += "{\"schema\":\"";
+  out += kObservationSchema;
+  out += "\",\"version\":";
+  out += std::to_string(kObservationVersion);
+  out += ",\"side_to_move\":\"";
   out += color_name(obs.side_to_move);
   out += "\",\"ply\":";
   out += std::to_string(obs.ply);

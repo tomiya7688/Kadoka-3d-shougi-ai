@@ -18,6 +18,12 @@
 | 仕様 | [3D将棋ルール整理](specifications/3D_RULES.md) | 正本から確定した事実、未確定事項、暫定実装の範囲、検証項目 |
 | 仕様 | [盤面と指し手の設計](specifications/POSITION_AND_MOVE.md) | 3座標・データ構造・シリアライズ方針 |
 | ロードマップ | [本家追随ロードマップ](roadmap/UPSTREAM_PARITY.md) | 本家 Kadoka Shougi AI の機能との対応と追随計画 |
+| ロードマップ | [3D対局CLIの設計](roadmap/CLI_3D.md) | 1行1コマンドの対話型CLIと着手記法（#14） |
+| ロードマップ | [3D将棋 1.0 到達基準](roadmap/RELEASE_1_0.md) | 1.0 の範囲・E2E・手動対局確認の定義（#26） |
+| ロードマップ | [配布物の署名と attestation 設計](roadmap/RELEASE_SIGNING.md) | 配布物の署名・検証の設計（鍵の準備までは未実行）（#27） |
+| 法務 | [ライセンスの方針](legal/LICENSING.md) | コードは Apache-2.0、公式の素材は商用利用禁止の別条件（#21） |
+| ロードマップ | [3D版AIファミリー計画](roadmap/AI_FAMILY_3D.md) | 本家 AI の 3D 版への対応計画と最小 I/F（#20） |
+| ロードマップ | [9層の人間対局UI設計](roadmap/UI_3D_HUMAN.md) | 9層盤の見せ方と操作の設計（#19） |
 | 参考 | [参考資料](references/REFERENCES.md) | 一次資料、本家の設計参照、3D将棋の類例、利用時の注意 |
 | 開発 | [作業ループの手順](development/WORK_LOOP.md) | 作業の7種類、1ラウンド8〜12件の並列、PR・学習の規則 |
 
