@@ -4,6 +4,7 @@
 // 定義の正本: doc/specifications/3D_RULES.md（竜馬・龍の行）。実装の出力は期待値にしません。
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -194,6 +195,144 @@ std::vector<Square3D> expected_destinations(PieceType type, Square3D from) {
 }
 
 // {
+//   "責務": {"sign_int": "int の符号（-1, 0, 1）を返す"},
+//   "処理": ["正なら 1、負なら -1、0 なら 0 を返す"],
+//   "引数": {"v": "値"},
+//   "戻り値": {"sign": "符号"},
+//   "副作用": "なし"
+// }
+int sign_int(int v) {
+    return (v > 0) - (v < 0);
+}
+
+// {
+//   "責務": {"coords_of": "座標を成分の int 配列にする"},
+//   "処理": ["x, y, z の順に int へ変換して並べる"],
+//   "引数": {"sq": "座標"},
+//   "戻り値": {"c": "x, y, z の配列"},
+//   "副作用": "なし"
+// }
+std::array<int, 3> coords_of(Square3D sq) {
+    return {static_cast<int>(sq.x), static_cast<int>(sq.y), static_cast<int>(sq.z)};
+}
+
+// {
+//   "責務": {"bishop_shield_set": "角行の移動で遮蔽判定に使うマスの集合を公式の計算式で求める"},
+//   "処理": [
+//     "d = 終点 − 始点、n = max(|dx|,|dy|,|dz|) を求め、n = 0 なら空を返す",
+//     "3通りの平面 (o,s,c) のうち |d[o]| = n かつ |d[s]| = n のものについて l = 1..n を回す",
+//     "各 l で c 軸の範囲 lo..hi の点 p（p[o], p[s] は始点から l 進めた値）を集める",
+//     "終点と一致する点は除く"
+//   ],
+//   "引数": {"from": "始点", "to": "終点"},
+//   "戻り値": {"shield": "遮蔽判定に使うマスの一覧（始点と終点は含まない）"},
+//   "副作用": "なし",
+//   "補足": {"出典": "doc/specifications/3D_RULES.md「角行の遮蔽」の計算式"}
+// }
+std::vector<Square3D> bishop_shield_set(Square3D from, Square3D to) {
+    std::vector<Square3D> out;
+    const std::array<int, 3> start = coords_of(from);
+    const std::array<int, 3> goal = coords_of(to);
+    std::array<int, 3> d{};
+    for (int i = 0; i < 3; ++i) {
+        d[i] = goal[i] - start[i];
+    }
+    const int n = std::max({abs_int(d[0]), abs_int(d[1]), abs_int(d[2])});
+    if (n == 0) {
+        return out;
+    }
+    // (o, s, c) の3通りの平面
+    const int planes[3][3] = {{0, 1, 2}, {0, 2, 1}, {1, 2, 0}};
+    for (const auto& pl : planes) {
+        const int o = pl[0];
+        const int s = pl[1];
+        const int c = pl[2];
+        if (abs_int(d[o]) != n || abs_int(d[s]) != n) {
+            continue;
+        }
+        for (int l = 1; l <= n; ++l) {
+            const int lo = std::max(std::min(start[c], goal[c]), start[c] - l);
+            const int hi = std::min(std::max(start[c], goal[c]), start[c] + l);
+            for (int dc = lo; dc <= hi; ++dc) {
+                std::array<int, 3> p{};
+                p[o] = start[o] + sign_int(d[o]) * l;
+                p[s] = start[s] + sign_int(d[s]) * l;
+                p[c] = dc;
+                if (p == goal) {
+                    continue;
+                }
+                out.push_back(make_square(p[0], p[1], p[2]));
+            }
+        }
+    }
+    return out;
+}
+
+// {
+//   "責務": {"rook_shield_set": "飛車の移動で遮蔽判定に使うマスの集合を直方体から求める"},
+//   "処理": [
+//     "始点と終点を対角とする軸平行の直方体の全マスを集める",
+//     "始点と終点は除く"
+//   ],
+//   "引数": {"from": "始点", "to": "終点"},
+//   "戻り値": {"shield": "遮蔽判定に使うマスの一覧（始点と終点は含まない）"},
+//   "副作用": "なし",
+//   "補足": {"出典": "doc/specifications/3D_RULES.md「飛車の遮蔽」の直方体判定"}
+// }
+std::vector<Square3D> rook_shield_set(Square3D from, Square3D to) {
+    std::vector<Square3D> out;
+    const std::array<int, 3> a = coords_of(from);
+    const std::array<int, 3> b = coords_of(to);
+    for (int x = std::min(a[0], b[0]); x <= std::max(a[0], b[0]); ++x) {
+        for (int y = std::min(a[1], b[1]); y <= std::max(a[1], b[1]); ++y) {
+            for (int z = std::min(a[2], b[2]); z <= std::max(a[2], b[2]); ++z) {
+                const Square3D sq = make_square(x, y, z);
+                if (sq == from || sq == to) {
+                    continue;
+                }
+                out.push_back(sq);
+            }
+        }
+    }
+    return out;
+}
+
+// {
+//   "責務": {"expected_destinations_shielded": "味方駒の遮蔽と味方の終点除外を加えて、定義から移動先の期待集合を作る"},
+//   "処理": [
+//     "expected_destinations で定義上の移動先を求める",
+//     "味方の終点を除く",
+//     "26近傍の1歩の移動は遮蔽されないので残す",
+//     "それ以外は角行（馬）か飛車（龍）の遮蔽集合に味方が1つでもあれば除く"
+//   ],
+//   "引数": {"type": "Horse または Dragon", "from": "始点の座標", "allies": "味方駒の座標一覧"},
+//   "戻り値": {"squares": "味方の遮蔽を考慮した期待する移動先の一覧"},
+//   "副作用": "なし",
+//   "補足": {"用途": "味方が遮蔽に効く場合の期待集合を、実装の出力を使わずに作る"}
+// }
+std::vector<Square3D> expected_destinations_shielded(PieceType type, Square3D from,
+                                                     const std::vector<Square3D>& allies) {
+    std::vector<Square3D> out;
+    for (const Square3D sq : expected_destinations(type, from)) {
+        if (contains(allies, sq)) {
+            continue;
+        }
+        const std::array<int, 3> a = coords_of(from);
+        const std::array<int, 3> b = coords_of(sq);
+        if (is_king_delta(b[0] - a[0], b[1] - a[1], b[2] - a[2])) {
+            out.push_back(sq);
+            continue;
+        }
+        const auto shield = (type == PieceType::Horse) ? bishop_shield_set(from, sq) : rook_shield_set(from, sq);
+        const bool blocked = std::any_of(shield.begin(), shield.end(), [&](Square3D s) { return contains(allies, s); });
+        if (!blocked) {
+            out.push_back(sq);
+        }
+    }
+    return out;
+}
+
+// {
 //   "責務": {"make_position": "駒1枚と任意の味方駒1枚だけを置いた先手番の局面を作る"},
 //   "処理": [
 //     "Position3D::empty() から始める",
@@ -210,6 +349,28 @@ Position3D make_position(PieceType type, Square3D from, std::optional<Square3D> 
     pos.set_piece(from, Piece{type, Color::Black});
     if (ally.has_value()) {
         pos.set_piece(*ally, Piece{PieceType::Pawn, Color::Black});
+    }
+    pos.set_side_to_move(Color::Black);
+    return pos;
+}
+
+// {
+//   "責務": {"make_position_with_allies": "駒1枚と複数の味方の歩を置いた先手番の局面を作る"},
+//   "処理": [
+//     "Position3D::empty() から始める",
+//     "from に先手の type を置く",
+//     "allies の各マスに先手の歩を置く",
+//     "手番を先手にする"
+//   ],
+//   "引数": {"type": "検査する駒種", "from": "駒の座標", "allies": "味方の歩を置くマスの一覧"},
+//   "戻り値": {"pos": "作成した局面"},
+//   "副作用": "なし"
+// }
+Position3D make_position_with_allies(PieceType type, Square3D from, const std::vector<Square3D>& allies) {
+    Position3D pos = Position3D::empty();
+    pos.set_piece(from, Piece{type, Color::Black});
+    for (const Square3D ally : allies) {
+        pos.set_piece(ally, Piece{PieceType::Pawn, Color::Black});
     }
     pos.set_side_to_move(Color::Black);
     return pos;
@@ -386,6 +547,63 @@ void test_dragon_ally_center() {
 }
 
 // {
+//   "責務": {"test_horse_ally_shield_center": "中央の馬で味方駒が遮蔽に効く場合の移動先を検査する"},
+//   "処理": [
+//     "味方の歩を (6,5,5) と (6,6,6) に置く",
+//     "期待集合を味方の遮蔽込みの定義から作り、件数 207 と一致することを確認する",
+//     "味方駒のマスが移動先に含まれないことを確認する",
+//     "代表的な座標の含む・含まないを確認する"
+//   ],
+//   "引数": {},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "失敗時は g_failures を増やす"
+// }
+void test_horse_ally_shield_center() {
+    const Square3D from = make_square(5, 5, 5);
+    const std::vector<Square3D> allies = {make_square(6, 5, 5), make_square(6, 6, 6)};
+    const auto actual = destinations_of(make_position_with_allies(PieceType::Horse, from, allies), from);
+    const std::string label = "中央(5,5,5)の馬と味方(6,5,5),(6,6,6)";
+    // 内訳: 角行 230 − 味方の終点 2 − 味方に遮蔽される 21 = 207
+    check_exact(actual, expected_destinations_shielded(PieceType::Horse, from, allies), 207, label);
+    for (const Square3D ally : allies) {
+        check(!contains(actual, ally), label + ": 味方駒のマス " + to_text(ally) + " へ行かない");
+    }
+    check_listed(actual, from,
+                 {make_square(4, 4, 4), make_square(6, 4, 6), make_square(5, 6, 4)},
+                 {make_square(7, 7, 7), make_square(8, 8, 8), make_square(9, 9, 9), make_square(6, 6, 6)},
+                 label);
+}
+
+// {
+//   "責務": {"test_dragon_ally_shield_center": "中央の龍で味方駒が遮蔽に効く場合の移動先を検査する"},
+//   "処理": [
+//     "味方の歩を (6,5,5) と (6,6,6) に置く",
+//     "期待集合を味方の遮蔽込みの定義から作り、件数 159 と一致することを確認する",
+//     "味方駒のマスが移動先に含まれないことを確認する",
+//     "代表的な座標の含む・含まないを確認する（26近傍の1歩は遮蔽されない）"
+//   ],
+//   "引数": {},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "失敗時は g_failures を増やす"
+// }
+void test_dragon_ally_shield_center() {
+    const Square3D from = make_square(5, 5, 5);
+    const std::vector<Square3D> allies = {make_square(6, 5, 5), make_square(6, 6, 6)};
+    const auto actual = destinations_of(make_position_with_allies(PieceType::Dragon, from, allies), from);
+    const std::string label = "中央(5,5,5)の龍と味方(6,5,5),(6,6,6)";
+    // 内訳: 飛車 224 − 味方の終点 2 − 味方に遮蔽される 63 = 159
+    check_exact(actual, expected_destinations_shielded(PieceType::Dragon, from, allies), 159, label);
+    for (const Square3D ally : allies) {
+        check(!contains(actual, ally), label + ": 味方駒のマス " + to_text(ally) + " へ行かない");
+    }
+    check_listed(actual, from,
+                 {make_square(6, 6, 5), make_square(6, 5, 4), make_square(5, 5, 1), make_square(4, 4, 5)},
+                 {make_square(9, 5, 5), make_square(7, 5, 5), make_square(6, 5, 1), make_square(7, 7, 5),
+                  make_square(6, 6, 6)},
+                 label);
+}
+
+// {
 //   "責務": {"test_horse_corner": "角付近の(1,1,1)の馬の移動先を検査する"},
 //   "処理": [
 //     "期待件数 119 を手計算で確認する（角行 116 + 王将の近傍 7 - 重なり 4）",
@@ -447,6 +665,8 @@ int main() {
     test_horse_ally_center();
     test_dragon_center();
     test_dragon_ally_center();
+    test_horse_ally_shield_center();
+    test_dragon_ally_shield_center();
     test_horse_corner();
     test_dragon_corner();
 
