@@ -1,5 +1,5 @@
 // 三次元将棋の千日手と連続王手の判定（adjudicate_repetition）の実装です。
-// 千日手の既定値は暫定です（Issue #4〜#10で確定）。
+// 両側連続王手は公式JSの挙動（Ul/Gl）に合わせ、最後に指した側の反則負けとします（確定）。
 
 #include "kadoka/shogi3d/repetition.hpp"
 
@@ -38,7 +38,7 @@ std::string position_key(const Position3D& pos) {
 }  // namespace
 
 // {
-//   "責務": {"adjudicate_repetition": "履歴の最新局面が4回目の出現かを判定し、千日手なら連続王手の有無で結果を決める（暫定）"},
+//   "責務": {"adjudicate_repetition": "履歴の最新局面が4回目の出現かを判定し、千日手なら連続王手の有無で結果を決める"},
 //   "処理": [
 //     "history が空なら None を返す",
 //     "moves.size() が history.size()-1 と一致しなければ std::invalid_argument を投げる",
@@ -46,7 +46,8 @@ std::string position_key(const Position3D& pos) {
 //     "出現が4回未満なら None を返す",
 //     "区間 [first, fourth) の各手について、手番側の手が王手（history[i+1] で相手の王が in_check）かを記録する",
 //     "片側の全手が王手で、その側に手があれば、その側を連続王手の負けとする",
-//     "両側が全手王手、またはどちらも全手王手でなければ Draw とする"
+//     "両側が全手王手なら、4回目の出現を作った側（区間の最後の手を指した側）を反則負けとする",
+//     "どちらも全手王手でなければ Draw とする"
 //   ],
 //   "引数": {
 //     "history": "時系列の局面列。history[i] は i 手目の局面で、最新は history.back()",
@@ -58,8 +59,8 @@ std::string position_key(const Position3D& pos) {
 //   "補足": {
 //     "同一局面の比較": "盤面・両者の持ち駒・手番が同じ局面とみなし、手数は比較に含めない",
 //     "4回目の添字": "履歴を先頭から数えて4回目の出現の添字を fourth_occurrence とする（通常の対局では最新の添字と一致する）",
-//     "両側全手王手の扱い": "安全側の既定値として Draw とする。先に王手を始めた側を負けにする案は未採用（Issue #4〜#10で確定）",
-//     "暫定": "千日手の既定値は暫定（Issue #4〜#10で確定）"
+//     "両側全手王手の扱い": "公式JSの Ul/Gl に合わせ、最後に指した側（4回目の出現を作った側）を反則負けとする。先に王手を始めた側を負けにする案は採らない",
+//     "根拠": "3D_RULES.md の千日手節（公式JSの読み取り、確定）"
 //   }
 // }
 RepetitionResult adjudicate_repetition(const std::vector<Position3D>& history,
@@ -117,8 +118,11 @@ RepetitionResult adjudicate_repetition(const std::vector<Position3D>& history,
     result.first_occurrence = first;
     result.fourth_occurrence = fourth;
     if (black_perpetual && white_perpetual) {
-        // 両側とも全手王手の場合は、安全側の既定値として引き分けにする。
-        result.status = RepetitionStatus::Draw;
+        // 両側とも全手王手の場合は、公式JSに合わせて最後に指した側を反則負けにする。
+        // 区間の最後の手 history[fourth - 1] の手番側が、4回目の出現を作った側である。
+        const Color last_mover = history[fourth - 1].side_to_move();
+        result.status = last_mover == Color::Black ? RepetitionStatus::PerpetualCheckLossBlack
+                                                   : RepetitionStatus::PerpetualCheckLossWhite;
     } else if (black_perpetual) {
         result.status = RepetitionStatus::PerpetualCheckLossBlack;
     } else if (white_perpetual) {

@@ -1,5 +1,5 @@
 // 三次元将棋の千日手と連続王手の判定（adjudicate_repetition）のテストです。
-// 千日手の既定値は暫定です（Issue #4〜#10で確定）。
+// 両側連続王手は、最後に指した側の反則負けとして検査します（公式JSに合わせ確定）。
 // 標準ライブラリのみを使い、失敗が1件でもあれば非0で終了します。
 // 注意: adjudicate_repetition は局面列の比較と王手判定だけを使うため、各手は局面の列から決まる
 //       ダミーの Move3D を入れる。手の正しさは検査せず、手数の一致だけを検査する。
@@ -232,6 +232,47 @@ void test_white_perpetual_check() {
 }
 
 // {
+//   "責務": {"test_both_perpetual_check_loses_last_mover": "両側が全手王手をかけ続けた千日手は、最後に指した側の反則負けになることを確認する"},
+//   "処理": [
+//     "先手の飛車が白王(1,1,1)を、後手の飛車が先手王(9,9,9)を交互に王手する4局面の周期を用意する",
+//     "13局面の履歴（4回目の出現は添字12、最後の手は後手が指した）で PerpetualCheckLossWhite になることを確認する",
+//     "14局面の履歴（4回目の出現は添字13、最後の手は先手が指した）で PerpetualCheckLossBlack になることを確認する"
+//   ],
+//   "引数": {},
+//   "戻り値": {},
+//   "副作用": "失敗時は g_failures を増やす"
+// }
+void test_both_perpetual_check_loses_last_mover() {
+    // 先手の飛車は (1,5,1) と (1,6,1) を往復し、白王(1,1,1)と x,z を共有して王手する。
+    // 後手の飛車は (9,1,9) と (9,2,9) を往復し、先手王(9,9,9)と x,z を共有して王手する。
+    // 各手は指した側の王手になるため、区間内の全手が両側とも王手になる。
+    const std::array<Position3D, 4> states = {
+        make_state(Color::Black, {{9, 9, 9, PieceType::King, Color::Black}, {1, 1, 1, PieceType::King, Color::White},
+                                  {1, 5, 1, PieceType::Rook, Color::Black}, {9, 1, 9, PieceType::Rook, Color::White}}),
+        make_state(Color::White, {{9, 9, 9, PieceType::King, Color::Black}, {1, 1, 1, PieceType::King, Color::White},
+                                  {1, 6, 1, PieceType::Rook, Color::Black}, {9, 1, 9, PieceType::Rook, Color::White}}),
+        make_state(Color::Black, {{9, 9, 9, PieceType::King, Color::Black}, {1, 1, 1, PieceType::King, Color::White},
+                                  {1, 6, 1, PieceType::Rook, Color::Black}, {9, 2, 9, PieceType::Rook, Color::White}}),
+        make_state(Color::White, {{9, 9, 9, PieceType::King, Color::Black}, {1, 1, 1, PieceType::King, Color::White},
+                                  {1, 5, 1, PieceType::Rook, Color::Black}, {9, 2, 9, PieceType::Rook, Color::White}}),
+    };
+
+    // 13局面: 4回目の出現は添字12で、区間の最後の手（添字11）は後手が指した。
+    const std::vector<Position3D> history13 = build_cycle(states, 13);
+    const RepetitionResult r13 = adjudicate_repetition(history13, dummy_moves(history13.size()));
+    check(r13.status == RepetitionStatus::PerpetualCheckLossWhite,
+          "both: 両側連続王手で最後に指したのが後手なら後手の負け(PerpetualCheckLossWhite)のはず");
+    check(r13.first_occurrence == 0 && r13.fourth_occurrence == 12, "both: 13局面の添字は 0 と 12 のはず");
+
+    // 14局面: 最新は添字13（白手番の局面）で、4回目の出現は添字13、区間の最後の手（添字12）は先手が指した。
+    const std::vector<Position3D> history14 = build_cycle(states, 14);
+    const RepetitionResult r14 = adjudicate_repetition(history14, dummy_moves(history14.size()));
+    check(r14.status == RepetitionStatus::PerpetualCheckLossBlack,
+          "both: 両側連続王手で最後に指したのが先手なら先手の負け(PerpetualCheckLossBlack)のはず");
+    check(r14.first_occurrence == 1 && r14.fourth_occurrence == 13, "both: 14局面の添字は 1 と 13 のはず");
+}
+
+// {
 //   "責務": {"test_size_mismatch_throws": "moves の長さが不正なら例外になることを確認する"},
 //   "処理": ["局面 13 個に対して手を 3 個だけ渡し、std::invalid_argument が投げられることを確認する"],
 //   "引数": {},
@@ -262,6 +303,7 @@ int main() {
     test_ply_is_ignored();
     test_black_perpetual_check();
     test_white_perpetual_check();
+    test_both_perpetual_check_loses_last_mover();
     test_size_mismatch_throws();
 
     if (g_failures != 0) {

@@ -58,7 +58,7 @@
   - 角行（bishop_moves）: 公式JSの計算式（Oi）を移植して遮蔽を判定。
   - 合法手・王手・詰み（legal_moves）: 詰みは公式の近似との差があり要検証。打ち歩詰めは暫定。
   - 着手適用（apply_move）: 成りエリアは暫定（先手 y∈{1,2,3}、後手 y∈{7,8,9}）。
-  - 千日手（repetition）: 暫定。
+  - 千日手（repetition）: 両側連続王手は公式JSの Ul/Gl に合わせ、最後に指した側の反則負けに確定（3D_RULES.md の千日手節）。判定の実装は `adjudicate_repetition`。
   - ヘッドレス対局（headless_game）: 合法手の先頭を選ぶ実装。
   - 時計（match_clock）、観測（player_observation）、棋譜の補助情報（game_aux）、1行1局面のJSONL（position_jsonl）: ファイルと対応テストがあります。対局への組み込みは未確認。
   - 局面JSON（position_json）: 暫定schema（`kadoka.3d.position.draft`）。
