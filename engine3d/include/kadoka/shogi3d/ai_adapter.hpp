@@ -3,7 +3,10 @@
 
 // 外部 AI プロセスと1行1メッセージの JSON で通信する Adapter を宣言するヘッダです。
 // 純粋な処理（要求の組み立て・応答の解析と id の照合）はプロセスを使わずにテストできるように分けています。
-// プロセス起動・期限・kill（run_ai_process）だけが POSIX の fork/exec/pipe を使います（設計: ARCHITECTURE.md の「外部 AI 連携の境界」）。
+// プロセス起動・期限・kill（run_ai_process）だけが OS の機能を使います（設計: ARCHITECTURE.md の「外部 AI 連携の境界」）。
+// POSIX では fork/exec/pipe と setrlimit、Windows では CreateProcess・パイプ・Job Object を使います。
+// ネットワーク禁止（deny_network）は Windows 未対応（#22）です。Windows では指定しても子の通信は遮断されません。
+// Windows の CPU 時間の上限は、ユーザーモードの時間だけを数えます。
 
 #include <cstddef>
 #include <cstdint>
@@ -87,7 +90,7 @@ inline constexpr bool kAiSandboxDefaultDenyNetwork = true;
 //     "cpu_seconds": "CPU 時間の上限（秒）。exec の前に RLIMIT_CPU として設定する。0 は不可",
 //     "address_space_bytes": "アドレス空間の上限（バイト）。exec の前に RLIMIT_AS として設定する。0 は不可",
 //     "path": "子プロセスの環境変数 PATH の値。親の環境は引き継がない",
-//     "deny_network": "true なら exec の前に unshare(CLONE_NEWNET) で子のネットワークを禁止する。false なら呼ばない。失敗時は起動失敗として親へ返す"
+//     "deny_network": "true なら exec の前に unshare(CLONE_NEWNET) で子のネットワークを禁止する。false なら呼ばない。失敗時は起動失敗として親へ返す。Windows 未対応（#22）で値は無視する"
 //   },
 //   "補足": {"既定値": "CPU 10 秒、アドレス空間 1GiB、PATH は /usr/bin:/bin、ネットワークは禁止（deny_network = true）"}
 // }

@@ -27,6 +27,11 @@ foreach(test_source IN LISTS SHOGI3D_TEST_SOURCES)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
 
+# MinGW では、PATH を絞った子として自分自身を起動するテストが実行時 DLL を見つけられるよう、静的リンクにします。
+if(MINGW)
+    target_link_options(ai_adapter_sandbox_memory_test PRIVATE -static)
+endif()
+
 # 深さ 2 の perft は Release の時だけビルドします。実行時間が長いため ctest には登録せず、CI の Release ジョブが直接実行します。
 # ファイル名は *_test.cpp にしないため、上の glob には拾われません。
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
