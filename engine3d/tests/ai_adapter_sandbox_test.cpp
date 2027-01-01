@@ -122,7 +122,7 @@ void check_validate_sandbox_limits() {
 //   ],
 //   "引数": {"なし": "引数はない"},
 //   "戻り値": {"なし": "戻り値はない"},
-//   "補足": "unshare は実際には呼ばない（プロセスを使わない検査のため）"
+//   "補足": "unshare は実際には呼ばない（プロセスを使わない検査のため）。設定値だけを見るので全 OS で実行する。遮断そのものは Windows 未対応（#22）"
 // }
 void check_network_flag() {
     const AiSandboxLimits defaults{};

@@ -13,6 +13,19 @@
 #include <utility>
 #include <vector>
 
+// プロセス起動まわりは OS ごとに分けます。_WIN32 では Win32 API、それ以外では POSIX を使います。
+#ifdef _WIN32
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#else
+
 #include <fcntl.h>
 #include <poll.h>
 #include <sched.h>
@@ -21,6 +34,8 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#endif
 
 namespace kadoka::shogi3d {
 
@@ -42,6 +57,8 @@ void set_error(std::string* error, const char* message) {
     }
 }
 
+#ifndef _WIN32
+
 // 子プロセスが exec 前に失敗した段階の値です（1: setrlimit、2: unshare、3: execve）。
 constexpr int kChildStageRlimit = 1;
 constexpr int kChildStageUnshare = 2;
@@ -59,6 +76,8 @@ struct ChildFailure {
     int stage;  // 失敗した段階
     int err;    // 失敗時の errno
 };
+
+#endif // !_WIN32
 
 // {
 //   "責務": {"skip_ws": "JSON の空白（空白・タブ）を読み飛ばす"},
@@ -444,6 +463,8 @@ std::int64_t now_steady_ms() {
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
+#ifndef _WIN32
+
 // {
 //   "責務": {"set_nonblocking": "fd を非ブロッキングにする"},
 //   "処理": ["fcntl で O_NONBLOCK を追加する"],
@@ -526,6 +547,242 @@ void kill_and_reap(pid_t pid) {
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
     }
 }
+
+#else // _WIN32
+
+// {
+//   "責務": {"WinHandle": "Win32 の HANDLE を所有し、破棄時に閉じる"},
+//   "フィールド": {"value": "所有するハンドル。未所有は nullptr"},
+//   "補足": {"コピー": "二重に閉じないようコピーを禁止する"}
+// }
+struct WinHandle {
+    HANDLE value{nullptr}; // 所有するハンドル
+
+    WinHandle() = default;
+    WinHandle(const WinHandle&) = delete;
+    WinHandle& operator=(const WinHandle&) = delete;
+
+    // {
+    //   "責務": {"~WinHandle": "所有するハンドルを閉じる"},
+    //   "処理": ["reset を呼ぶ"],
+    //   "引数": {"なし": "引数はない"},
+    //   "戻り値": {"なし": "戻り値はない"}
+    // }
+    ~WinHandle() { reset(); }
+
+    // {
+    //   "責務": {"reset": "所有中のハンドルを閉じて、指定のハンドルに置き換える"},
+    //   "処理": ["有効なら CloseHandle し、next を保持する。INVALID_HANDLE_VALUE は nullptr にする"],
+    //   "引数": {"next": "新しく所有するハンドル。省略時は nullptr"},
+    //   "戻り値": {"なし": "戻り値はない"}
+    // }
+    void reset(HANDLE next = nullptr) {
+        if (value != nullptr) {
+            CloseHandle(value);
+        }
+        value = (next == INVALID_HANDLE_VALUE) ? nullptr : next;
+    }
+};
+
+// {
+//   "責務": {"widen": "UTF-8 の文字列を UTF-16 にする"},
+//   "処理": ["MultiByteToWideChar で長さを求めてから変換する"],
+//   "引数": {"text": "UTF-8 の文字列"},
+//   "戻り値": {"wide": "変換結果。空の入力や変換の失敗は空文字列"}
+// }
+std::wstring widen(std::string_view text) {
+    if (text.empty()) {
+        return {};
+    }
+    const int length = static_cast<int>(text.size());
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), length, nullptr, 0);
+    std::wstring wide(static_cast<std::size_t>(size > 0 ? size : 0), L'\0');
+    if (size > 0) {
+        MultiByteToWideChar(CP_UTF8, 0, text.data(), length, wide.data(), size);
+    }
+    return wide;
+}
+
+// {
+//   "責務": {"append_quoted_argument": "引数1つを、C ランタイムが元の値に戻せる形でコマンドラインへ足す"},
+//   "処理": [
+//     "全体を引用符で囲む",
+//     "引用符の直前と末尾のバックスラッシュは2倍にし、引用符はバックスラッシュで打ち消す"
+//   ],
+//   "引数": {"command": "足し先のコマンドライン", "argument": "引数の値"},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "command を書き換える"
+// }
+void append_quoted_argument(std::wstring& command, const std::wstring& argument) {
+    if (!command.empty()) {
+        command.push_back(L' ');
+    }
+    command.push_back(L'"');
+    std::size_t backslashes = 0;
+    for (const wchar_t c : argument) {
+        if (c == L'\\') {
+            ++backslashes;
+            continue;
+        }
+        command.append(c == L'"' ? backslashes * 2 + 1 : backslashes, L'\\');
+        backslashes = 0;
+        command.push_back(c);
+    }
+    command.append(backslashes * 2, L'\\');
+    command.push_back(L'"');
+}
+
+// {
+//   "責務": {"is_absolute_windows_path": "Windows の絶対パスかを判定する"},
+//   "処理": ["ドライブ名と区切り（C:\\ や C:/）か、UNC（\\\\ で始まる）なら true"],
+//   "引数": {"path": "判定するパス"},
+//   "戻り値": {"absolute": "絶対パスなら true"}
+// }
+bool is_absolute_windows_path(std::string_view path) {
+    if (path.size() >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')) {
+        return (path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z');
+    }
+    return path.size() >= 2 && path[0] == '\\' && path[1] == '\\';
+}
+
+// {
+//   "責務": {"create_pipe_pair": "親の端が非同期（overlapped）のパイプを作る"},
+//   "処理": [
+//     "このプロセス内で重ならない名前の名前付きパイプを1本だけ作る",
+//     "子の端を継承可能な同期ハンドルとして開く"
+//   ],
+//   "引数": {
+//     "parent_writes": "true なら親が書いて子が読む。false なら子が書いて親が読む",
+//     "parent": "親の端の出力先（overlapped）",
+//     "child": "子の端の出力先（継承可能）"
+//   },
+//   "戻り値": {"ok": "両端を作れたら true"},
+//   "副作用": "カーネルオブジェクトを作る"
+// }
+bool create_pipe_pair(bool parent_writes, WinHandle& parent, WinHandle& child) {
+    static volatile LONG serial = 0;
+    const std::wstring name = L"\\\\.\\pipe\\kadoka-ai-" + std::to_wstring(GetCurrentProcessId()) +
+                              L"-" + std::to_wstring(GetTickCount()) + L"-" +
+                              std::to_wstring(InterlockedIncrement(&serial));
+    const DWORD direction = parent_writes ? PIPE_ACCESS_OUTBOUND : PIPE_ACCESS_INBOUND;
+    parent.reset(CreateNamedPipeW(
+        name.c_str(), direction | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 65536, 65536, 0, nullptr));
+    if (parent.value == nullptr) {
+        return false;
+    }
+    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    child.reset(CreateFileW(name.c_str(), parent_writes ? GENERIC_READ : GENERIC_WRITE, 0, &inherit,
+                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    return child.value != nullptr;
+}
+
+// {
+//   "責務": {"PipeIo": "パイプの読み書きを期限付きで行った結果の区分を表す"},
+//   "フィールド": {"Done": "完了", "Closed": "相手が閉じた", "Timeout": "期限超過", "Failed": "その他の失敗"}
+// }
+enum class PipeIo { Done, Closed, Timeout, Failed };
+
+// {
+//   "責務": {"pipe_transfer": "overlapped のパイプへの読み書きを1回、期限まで待って行う"},
+//   "処理": [
+//     "ReadFile か WriteFile を開始する",
+//     "完了を WaitForSingleObject で期限まで待ち、過ぎたら CancelIo で取り消す"
+//   ],
+//   "引数": {
+//     "pipe": "親の端（overlapped）",
+//     "event": "完了通知に使う手動リセットのイベント",
+//     "write": "true なら書き込み、false なら読み出し",
+//     "buffer": "読み書きするバッファ",
+//     "size": "バッファの長さ",
+//     "deadline_ms": "単調時計での期限（ミリ秒）",
+//     "transferred": "読み書きできたバイト数の出力先"
+//   },
+//   "戻り値": {"status": "完了・相手が閉じた・期限超過・その他の失敗"},
+//   "副作用": "パイプを読み書きする"
+// }
+PipeIo pipe_transfer(HANDLE pipe, HANDLE event, bool write, char* buffer, DWORD size,
+                     std::int64_t deadline_ms, DWORD& transferred) {
+    transferred = 0;
+    const std::int64_t remaining = deadline_ms - now_steady_ms();
+    if (remaining <= 0) {
+        return PipeIo::Timeout;
+    }
+    OVERLAPPED overlapped{};
+    overlapped.hEvent = event;
+    ResetEvent(event);
+    const BOOL started = write ? WriteFile(pipe, buffer, size, nullptr, &overlapped)
+                               : ReadFile(pipe, buffer, size, nullptr, &overlapped);
+    if (!started) {
+        const DWORD code = GetLastError();
+        if (code != ERROR_IO_PENDING) {
+            return (code == ERROR_BROKEN_PIPE || code == ERROR_NO_DATA) ? PipeIo::Closed
+                                                                        : PipeIo::Failed;
+        }
+        if (WaitForSingleObject(event, static_cast<DWORD>(remaining)) != WAIT_OBJECT_0) {
+            // 取り消しの完了を待ってから戻る（OVERLAPPED とバッファを使い終えるため）。
+            CancelIo(pipe);
+            GetOverlappedResult(pipe, &overlapped, &transferred, TRUE);
+            return PipeIo::Timeout;
+        }
+    }
+    if (!GetOverlappedResult(pipe, &overlapped, &transferred, TRUE)) {
+        const DWORD code = GetLastError();
+        return (code == ERROR_BROKEN_PIPE || code == ERROR_NO_DATA) ? PipeIo::Closed
+                                                                    : PipeIo::Failed;
+    }
+    return PipeIo::Done;
+}
+
+// {
+//   "責務": {"terminate_and_wait": "子プロセスを TerminateProcess で止めて終了を待つ"},
+//   "処理": ["TerminateProcess を呼び、プロセスハンドルが通知されるまで待つ"],
+//   "引数": {"process": "子プロセスのハンドル"},
+//   "戻り値": {"なし": "戻り値はない"},
+//   "副作用": "子プロセスを終了させる"
+// }
+void terminate_and_wait(HANDLE process) {
+    TerminateProcess(process, 1);
+    WaitForSingleObject(process, INFINITE);
+}
+
+// {
+//   "責務": {"create_limit_job": "CPU 時間とメモリの上限を持つ Job Object を作る"},
+//   "処理": ["JOB_OBJECT_LIMIT_PROCESS_MEMORY と JOB_OBJECT_LIMIT_PROCESS_TIME を設定する"],
+//   "引数": {"limits": "上限値", "job": "作った Job Object の出力先"},
+//   "戻り値": {"ok": "作成と設定に成功したら true"},
+//   "副作用": "Job Object を作る",
+//   "補足": "CPU 時間は 100 ナノ秒単位で指定し、ユーザーモードの時間だけが対象になる"
+// }
+bool create_limit_job(const AiSandboxLimits& limits, WinHandle& job) {
+    job.reset(CreateJobObjectW(nullptr, nullptr));
+    if (job.value == nullptr) {
+        return false;
+    }
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info{};
+    info.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_PROCESS_TIME;
+    info.BasicLimitInformation.PerProcessUserTimeLimit.QuadPart =
+        static_cast<LONGLONG>(limits.cpu_seconds) * 10000000LL;
+    info.ProcessMemoryLimit = static_cast<SIZE_T>(limits.address_space_bytes);
+    return SetInformationJobObject(job.value, JobObjectExtendedLimitInformation, &info,
+                                   sizeof(info)) != 0;
+}
+
+// {
+//   "責務": {"spawn_failure": "起動失敗の結果を Win32 のエラー番号付きで作る"},
+//   "処理": ["区分を SpawnFailed にし、理由の後にエラー番号を付ける"],
+//   "引数": {"reason": "日本語の理由", "code": "GetLastError の値"},
+//   "戻り値": {"result": "起動失敗の実行結果"}
+// }
+AiProcessResult spawn_failure(const char* reason, DWORD code) {
+    AiProcessResult result;
+    result.status = AiProcessStatus::SpawnFailed;
+    result.error = std::string(reason) + ": Win32 エラー " + std::to_string(code);
+    return result;
+}
+
+#endif // _WIN32
 
 } // namespace
 
@@ -682,6 +939,202 @@ std::vector<std::string> build_child_environment(const AiSandboxLimits& limits) 
     env.push_back("PATH=" + limits.path);
     return env;
 }
+
+#ifdef _WIN32
+
+// {
+//   "責務": {"run_ai_process": "外部 AI を1回起動し、要求1行を渡して応答1行を得る（Windows 版）"},
+//   "処理": [
+//     "program が絶対パスか、sandbox の上限が有効かを確かめる",
+//     "標準入出力のパイプと、CPU 時間・メモリの上限を持つ Job Object を作る",
+//     "CreateProcessW で停止状態のまま起動し、Job Object へ割り当ててから再開する",
+//     "要求1行を書き込んで入力を閉じ、期限まで標準出力を読む",
+//     "期限超過または出力の上限超過なら TerminateProcess で止め、結果の区分を返す"
+//   ],
+//   "引数": {"spec": "起動条件", "request_line": "渡す要求の1行"},
+//   "戻り値": {"result": "実行結果の区分・応答行・失敗理由"},
+//   "エラー": "失敗は区分と error で返し、例外は投げない",
+//   "副作用": "子プロセスを起動して終了させる",
+//   "補足": "環境変数は sandbox.path による PATH のみ。ネットワーク禁止（sandbox.deny_network）は Windows 未対応（#22）"
+// }
+AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view request_line) {
+    AiProcessResult result;
+    if (!is_absolute_windows_path(spec.program)) {
+        result.status = AiProcessStatus::SpawnFailed;
+        result.error = "実行ファイルは絶対パスで指定してください";
+        return result;
+    }
+    std::string limit_error;
+    if (!validate_sandbox_limits(spec.sandbox, &limit_error)) {
+        result.status = AiProcessStatus::SpawnFailed;
+        result.error = limit_error;
+        return result;
+    }
+    if (has_newline(request_line)) {
+        result.status = AiProcessStatus::IoError;
+        result.error = "要求に改行が含まれています";
+        return result;
+    }
+
+    WinHandle in_parent;
+    WinHandle in_child;
+    WinHandle out_parent;
+    WinHandle out_child;
+    WinHandle event;
+    event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (event.value == nullptr || !create_pipe_pair(true, in_parent, in_child) ||
+        !create_pipe_pair(false, out_parent, out_child)) {
+        return spawn_failure("pipe の作成に失敗しました", GetLastError());
+    }
+    // 標準エラーは POSIX 版と同じく親のものを引き継ぐ。無い場合は引き継がない。
+    WinHandle err_child;
+    HANDLE duplicated = nullptr;
+    if (DuplicateHandle(GetCurrentProcess(), GetStdHandle(STD_ERROR_HANDLE), GetCurrentProcess(),
+                        &duplicated, 0, TRUE, DUPLICATE_SAME_ACCESS)) {
+        err_child.reset(duplicated);
+    }
+
+    WinHandle job;
+    if (!create_limit_job(spec.sandbox, job)) {
+        return spawn_failure("資源の上限の設定に失敗しました", GetLastError());
+    }
+
+    std::wstring command;
+    append_quoted_argument(command, widen(spec.program));
+    for (const std::string& a : spec.args) {
+        append_quoted_argument(command, widen(a));
+    }
+    // 環境ブロックは NUL 区切りで、最後に NUL を1つ足す。親の環境は引き継がない。
+    std::wstring environment;
+    for (const std::string& e : build_child_environment(spec.sandbox)) {
+        environment += widen(e);
+        environment.push_back(L'\0');
+    }
+    environment.push_back(L'\0');
+
+    // 子へ継承させるハンドルは、標準入出力とエラーの分だけに限る。
+    HANDLE inherited[3] = {in_child.value, out_child.value, err_child.value};
+    const DWORD inherited_count = err_child.value != nullptr ? 3 : 2;
+    SIZE_T attribute_size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_size);
+    std::vector<unsigned char> attribute_store(attribute_size);
+    auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attribute_store.data());
+    if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attribute_size)) {
+        return spawn_failure("起動の準備に失敗しました", GetLastError());
+    }
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = in_child.value;
+    startup.StartupInfo.hStdOutput = out_child.value;
+    startup.StartupInfo.hStdError = err_child.value;
+    startup.lpAttributeList = attributes;
+    PROCESS_INFORMATION info{};
+    const BOOL created =
+        UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited,
+                                  inherited_count * sizeof(HANDLE), nullptr, nullptr) &&
+        CreateProcessW(widen(spec.program).c_str(), command.data(), nullptr, nullptr, TRUE,
+                       CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
+                       environment.data(), nullptr, &startup.StartupInfo, &info);
+    const DWORD create_error = created ? 0 : GetLastError();
+    DeleteProcThreadAttributeList(attributes);
+    if (!created) {
+        return spawn_failure("起動に失敗しました", create_error);
+    }
+    WinHandle process;
+    process.reset(info.hProcess);
+    WinHandle thread;
+    thread.reset(info.hThread);
+
+    // 上限を掛けてから動かす。割り当てに失敗したら、上限なしでは実行せず起動失敗にする。
+    if (!AssignProcessToJobObject(job.value, process.value) ||
+        ResumeThread(thread.value) == static_cast<DWORD>(-1)) {
+        const DWORD code = GetLastError();
+        terminate_and_wait(process.value);
+        return spawn_failure("資源の上限の設定に失敗しました", code);
+    }
+    in_child.reset();
+    out_child.reset();
+    err_child.reset();
+
+    const std::int64_t deadline = now_steady_ms() + spec.timeout_ms;
+    std::string request(request_line);
+    request.push_back('\n');
+    std::size_t done = 0;
+    while (done < request.size()) {
+        DWORD written = 0;
+        const PipeIo io = pipe_transfer(in_parent.value, event.value, true, request.data() + done,
+                                        static_cast<DWORD>(request.size() - done), deadline, written);
+        if (io != PipeIo::Done) {
+            terminate_and_wait(process.value);
+            if (io == PipeIo::Timeout) {
+                result.status = AiProcessStatus::Timeout;
+                result.error = "要求の書き込み中に期限を超えたため停止しました";
+            } else {
+                result.status = AiProcessStatus::IoError;
+                result.error = "要求の書き込みに失敗しました";
+            }
+            return result;
+        }
+        done += written;
+    }
+    in_parent.reset();
+
+    // 標準出力を期限まで読む。改行を見つけた時点で最初の1行は確定する。
+    std::string output;
+    while (output.find('\n') == std::string::npos) {
+        char buffer[4096];
+        DWORD n = 0;
+        const PipeIo io = pipe_transfer(out_parent.value, event.value, false, buffer,
+                                        static_cast<DWORD>(sizeof(buffer)), deadline, n);
+        if (io == PipeIo::Closed) {
+            break;
+        }
+        if (io != PipeIo::Done) {
+            terminate_and_wait(process.value);
+            if (io == PipeIo::Timeout) {
+                result.status = AiProcessStatus::Timeout;
+                result.error = "期限を超えたため停止しました";
+            } else {
+                result.status = AiProcessStatus::IoError;
+                result.error = "標準出力の読み出しに失敗しました";
+            }
+            return result;
+        }
+        output.append(buffer, static_cast<std::size_t>(n));
+        if (output.size() > spec.max_output_bytes) {
+            terminate_and_wait(process.value);
+            result.status = AiProcessStatus::OutputTooLarge;
+            result.error = "標準出力が上限を超えたため停止しました";
+            return result;
+        }
+    }
+    out_parent.reset();
+    if (output.empty()) {
+        terminate_and_wait(process.value);
+        result.status = AiProcessStatus::IoError;
+        result.error = "応答がありませんでした";
+        return result;
+    }
+
+    // 応答行は得ているので Ok とする。子の終了は期限まで待ち、過ぎたら停止する。
+    const std::int64_t remaining = deadline - now_steady_ms();
+    if (WaitForSingleObject(process.value, static_cast<DWORD>(remaining > 0 ? remaining : 0)) !=
+        WAIT_OBJECT_0) {
+        terminate_and_wait(process.value);
+    }
+
+    const std::size_t newline = output.find('\n');
+    std::string line = (newline == std::string::npos) ? output : output.substr(0, newline);
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+    }
+    result.status = AiProcessStatus::Ok;
+    result.line = std::move(line);
+    return result;
+}
+
+#else // !_WIN32
 
 // {
 //   "責務": {"run_ai_process": "外部 AI を1回起動し、要求1行を渡して応答1行を得る"},
@@ -940,5 +1393,7 @@ AiProcessResult run_ai_process(const AiProcessSpec& spec, std::string_view reque
     result.line = std::move(line);
     return result;
 }
+
+#endif // _WIN32
 
 } // namespace kadoka::shogi3d
