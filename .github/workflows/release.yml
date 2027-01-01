@@ -1,0 +1,73 @@
+# 配布候補のバイナリを作り、GitHub の Artifact Attestation（OIDC による出所証明）を付けるワークフローです。
+#
+# 対象: Linux のみ（ubuntu-latest）。Windows のビルドはこのワークフローでは行いません。
+#       Windows は cpp.yml の windows ジョブ（MSVC）の手順を参照してください。MinGW の手順は使いません。
+# 署名: コード署名の鍵は使いません。ここで付くのは出所証明（attestation）だけで、署名ではありません。
+#       MANIFEST.json も未署名です（doc/roadmap/RELEASE_SIGNING.md）。
+# 秘密情報: 鍵・トークン・シークレットは参照しません。権限は GitHub の OIDC トークンを使うための id-token だけです。
+#
+# トリガー:
+#   workflow_dispatch: 手動で実行する。
+#   push の tags 'v*': バージョンタグを付けたときに実行する。
+
+name: Release (Linux) with attestation
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+# 既定の権限は読み取りだけにし、必要なジョブで出所証明に必要な権限を追加します。
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  release-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Ninja when missing
+        run: |
+          if ! command -v ninja >/dev/null 2>&1; then
+            sudo apt-get install -y ninja-build
+          fi
+
+      # Release 構成で engine3d の実行ファイル（cli_main）だけをビルドします。
+      # ctest は実行しません（検証は cpp.yml の Debug ジョブで行います）。
+      - name: Configure with CMake (Release)
+        run: cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build cli_main (Release)
+        run: cmake --build build-release --target cli_main
+
+      # ビルド成果物を dist/ にコピーします。名前に OS と CPU の種類を入れ、配布物を区別しやすくします。
+      - name: Copy binary into dist
+        run: |
+          mkdir -p dist
+          cp build-release/cli_main dist/cli_main-linux-x86_64
+
+      # 既存の tools/release_manifest.py で MANIFEST.json（SHA-256 と大きさ）を作り、dist/ に置きます。
+      # ツールの挙動は変えません。出所証明の対象に含めるため、証明の前に作ります。
+      - name: Create MANIFEST.json (SHA-256)
+        run: python3 -I tools/release_manifest.py --out-dir dist --base . dist/cli_main-linux-x86_64
+
+      # dist/ の全ファイル（バイナリと MANIFEST.json）に、GitHub の OIDC による出所証明を付けます。
+      # 鍵は使いません。証明は GitHub のアテステーションとして保存されます。
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-path: 'dist/*'
+
+      # dist/ を Actions の artifact として保存します。
+      - name: Upload dist as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kadoka-3d-linux-dist
+          path: dist/
+          if-no-files-found: error
